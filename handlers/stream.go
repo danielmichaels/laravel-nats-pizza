@@ -61,7 +61,6 @@ func Stream(r *web.Request) *web.Response {
 				return err
 			}
 
-			w := &wire{quotes: map[string]bool{}}
 			cars := map[int64]views.Car{}
 			seen := map[int64]time.Time{}
 			tick := time.NewTicker(time.Second)
@@ -96,7 +95,7 @@ func Stream(r *web.Request) *web.Response {
 					if shown >= rowsPerSecond {
 						continue
 					}
-					row, ok := w.row(m)
+					row, ok := wireRow(m)
 					if !ok {
 						continue
 					}

@@ -122,6 +122,17 @@ main { flex: 1; padding: 16px; }
 .wire-rows { height: 190px; overflow: hidden; font-family: var(--mono); font-size: 12px; padding: 0 16px 8px; }
 .row { display: grid; grid-template-columns: 88px 70px minmax(0, 320px) minmax(0, 1fr); gap: 10px; padding: 2px 0; border-top: 1px solid #1a1d23; white-space: nowrap; animation: row-in .2s ease-out; }
 .row > * { overflow: hidden; text-overflow: ellipsis; }
+.row { cursor: pointer; }
+.row:hover, .row:focus-visible { background: #171a20; outline: none; }
+.row.sel { background: #211d12; }
+.wire-detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); z-index: 10; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: #0d0f12; border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(0,0,0,.4); overflow: auto; }
+.wire-detail[hidden] { display: none; }
+.wd-h { display: flex; align-items: center; gap: 10px; }
+.wd-close { margin-left: auto; background: transparent; border: 1px solid #2a2e37; border-radius: 999px; color: #8b92a1; width: 30px; height: 30px; }
+.wd-close:hover { color: #eef0f4; }
+.wd-subject { margin: 4px 0 0; font-family: var(--mono); font-size: 13px; word-break: break-all; }
+.wire-detail h4 { margin: 10px 0 2px; color: #8b92a1; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
+.wire-detail pre { margin: 0; padding: 10px; background: #15171c; border: 1px solid #1f232b; border-radius: 6px; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
 .row .tm, .row .pl { color: #8b92a1; }
 @media (max-width: 640px) { .row { grid-template-columns: 70px minmax(0, 1fr); } .row .tm, .row .pl { display: none; } }
 @keyframes row-in { from { opacity: 0; transform: translateY(-2px); } }

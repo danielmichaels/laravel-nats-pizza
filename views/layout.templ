@@ -92,6 +92,45 @@ templ pageMain(p Page) {
 // and trimming old ones while the wire is paused.
 const pauseWire = `$paused = !$paused; document.getElementById('wire-held')?.remove(); if ($paused) { const held = document.getElementById('wire-rows').cloneNode(true); held.id = 'wire-held'; held.querySelectorAll('[id]').forEach((row) => row.removeAttribute('id')); document.getElementById('wire-rows').after(held) }`
 
+// wireDetailJS opens a wire row's message in the side panel, with its
+// payload pretty printed when it is JSON.
+const wireDetailJS = `
+(() => {
+	const panel = document.getElementById('wire-detail')
+	const q = (s) => panel.querySelector(s)
+	const open = (row) => {
+		document.querySelectorAll('.wire .row.sel').forEach((r) => r.classList.remove('sel'))
+		row.classList.add('sel')
+		const kind = row.querySelector('.kind')
+		q('.wd-kind').textContent = kind.textContent
+		q('.wd-kind').className = 'wd-kind ' + kind.className
+		q('.wd-time').textContent = row.querySelector('.tm').textContent
+		q('.wd-subject').textContent = row.querySelector('.sj').textContent
+		const headers = row.dataset.headers || ''
+		q('.wd-headers').textContent = headers
+		q('.wd-headers-wrap').hidden = headers === ''
+		let payload = row.dataset.payload || ''
+		try { payload = JSON.stringify(JSON.parse(payload), null, 2) } catch {}
+		q('.wd-payload').textContent = payload || '(empty)'
+		panel.hidden = false
+	}
+	const close = () => {
+		panel.hidden = true
+		document.querySelectorAll('.wire .row.sel').forEach((r) => r.classList.remove('sel'))
+	}
+	document.addEventListener('click', (e) => {
+		if (e.target.closest('.wd-close')) return close()
+		const row = e.target.closest('.wire .row')
+		if (row) open(row)
+	})
+	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape' && !panel.hidden) return close()
+		const row = e.target.closest && e.target.closest('.wire .row')
+		if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(row) }
+	})
+})()
+`
+
 var wireKinds = []string{"all", "durable", "core", "request", "queue", "kv", "jetstream"}
 
 templ wire(p Page) {
@@ -116,6 +155,21 @@ templ wire(p Page) {
 			<button type="button" class="pause" data-on:click={ pauseWire } data-text="$paused ? 'Resume' : 'Pause'">Pause</button>
 		</div>
 		<div id="wire-rows" class="wire-rows"></div>
+		<aside id="wire-detail" class="wire-detail" hidden aria-label="NATS message">
+			<div class="wd-h">
+				<span class="wd-kind kind"></span>
+				<span class="wd-time muted"></span>
+				<button type="button" class="wd-close" aria-label="Close">✕</button>
+			</div>
+			<p class="wd-subject"></p>
+			<div class="wd-headers-wrap">
+				<h4>Headers</h4>
+				<pre class="wd-headers"></pre>
+			</div>
+			<h4>Payload</h4>
+			<pre class="wd-payload"></pre>
+		</aside>
+		@templ.Raw("<script>" + wireDetailJS + "</script>")
 	</section>
 }
 
@@ -126,10 +180,20 @@ type WireMsg struct {
 	Kind    string
 	Subject string
 	Payload string
+	Headers string
 }
 
 templ WireRow(m WireMsg) {
-	<div id={ "w-" + strconv.FormatInt(m.ID, 10) } class={ "row", "k-" + m.Kind }>
+	<div
+		id={ "w-" + strconv.FormatInt(m.ID, 10) }
+		class={ "row", "k-" + m.Kind }
+		role="button"
+		tabindex="0"
+		data-payload={ m.Payload }
+		if m.Headers != "" {
+			data-headers={ m.Headers }
+		}
+	>
 		<span class="tm">{ m.Time }</span>
 		<span class={ "kind", m.Kind }>{ m.Kind }</span>
 		<span class="sj">{ m.Subject }</span>

@@ -24,6 +24,7 @@ import (
 
 	"github.com/danielmichaels/laravel-nats-pizza/database/migrations"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+	"github.com/danielmichaels/laravel-nats-pizza/redact"
 	"github.com/danielmichaels/laravel-nats-pizza/routes"
 	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
@@ -69,6 +70,9 @@ func Options() laravel.Options {
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Proxies = []string{"*"}
+		},
+		LogHandler: func(next slog.Handler, env *config.Env) (slog.Handler, error) {
+			return redact.Handler(next), nil
 		},
 		Errors:     web.Errors{Respond: finishError},
 		Drivers:    []db.Driver{sqlite.Driver},
