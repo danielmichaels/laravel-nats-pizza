@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 	"github.com/danielmichaels/laravel-nats-pizza/views"
@@ -29,26 +30,140 @@ func TestSharedWireDropsOnlyStalledViewer(t *testing.T) {
 	}
 }
 
-func TestSnapshotSharesConcurrentReadsAndRetriesFailures(t *testing.T) {
-	var s snapshot[int]
-	if _, err := s.get(t.Context(), func(context.Context) (int, error) { return 0, context.Canceled }); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }
+
+// gate is a loader that blocks each call until the test releases it.
+type gate struct {
+	calls   atomic.Int32
+	started chan struct{}
+	release chan result
+}
+
+type result struct {
+	v   int
+	err error
+}
+
+func newGate() *gate { return &gate{started: make(chan struct{}, 16), release: make(chan result)} }
+
+func (g *gate) load(ctx context.Context) (int, error) {
+	g.calls.Add(1)
+	g.started <- struct{}{}
+	select {
+	case r := <-g.release:
+		return r.v, r.err
+	case <-ctx.Done():
+		return 0, ctx.Err()
 	}
-	var calls atomic.Int32
-	load := func(context.Context) (int, error) { return int(calls.Add(1)), nil }
-	var wg sync.WaitGroup
-	for range 32 {
-		wg.Go(func() {
-			if v, err := s.get(t.Context(), load); err != nil || v != 1 {
-				t.Errorf("got %d, %v", v, err)
-			}
-		})
+}
+
+func get(s *snapshot[int], ctx context.Context, g *gate) chan result {
+	ch := make(chan result, 1)
+	go func() {
+		v, _, err := s.get(ctx, g.load)
+		ch <- result{v, err}
+	}()
+	return ch
+}
+
+func expect(t *testing.T, ch chan result, want result) {
+	t.Helper()
+	select {
+	case got := <-ch:
+		if got.v != want.v || !errors.Is(got.err, want.err) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reader blocked")
 	}
-	wg.Wait()
+}
+
+func TestSnapshotServesOldBoardWhileOneCallerLoads(t *testing.T) {
+	c := &clock{t: time.Unix(0, 0)}
+	s := &snapshot[int]{now: c.now}
+	g := newGate()
+
+	cold := []chan result{get(s, t.Context(), g), get(s, t.Context(), g), get(s, t.Context(), g)}
+	<-g.started
+	g.release <- result{v: 1}
+	for _, ch := range cold {
+		expect(t, ch, result{v: 1})
+	}
+
+	c.add(2 * time.Second)
+	owner := get(s, t.Context(), g)
+	<-g.started
+	for range 8 {
+		expect(t, get(s, t.Context(), g), result{v: 1})
+	}
 	s.invalidate()
-	if v, err := s.get(t.Context(), load); err != nil || v != 2 {
-		t.Fatalf("after invalidation: %d, %v", v, err)
+	g.release <- result{v: 2}
+	expect(t, owner, result{v: 2})
+	// The invalidation arrived during the load, so the next read loads again.
+	again := get(s, t.Context(), g)
+	<-g.started
+	g.release <- result{v: 3}
+	expect(t, again, result{v: 3})
+
+	c.add(staleFor + time.Second)
+	waiter := get(s, t.Context(), g)
+	<-g.started
+	select {
+	case r := <-waiter:
+		t.Fatalf("expired board served: %v", r)
+	case <-time.After(50 * time.Millisecond):
 	}
+	g.release <- result{v: 4}
+	expect(t, waiter, result{v: 4})
+	if n := g.calls.Load(); n != 4 {
+		t.Fatalf("%d loads, want 4", n)
+	}
+}
+
+func TestSnapshotSharesFailuresAndSurvivesCancelledCallers(t *testing.T) {
+	c := &clock{t: time.Unix(0, 0)}
+	s := &snapshot[int]{now: c.now}
+	g := newGate()
+	boom := errors.New("boom")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	owner := get(s, ctx, g)
+	<-g.started
+	waiterCtx, cancelWaiter := context.WithCancel(t.Context())
+	waiter := get(s, waiterCtx, g)
+	other := get(s, t.Context(), g)
+	cancelWaiter()
+	expect(t, waiter, result{err: context.Canceled})
+	cancel()
+	expect(t, owner, result{err: context.Canceled})
+
+	// The owner left, so a waiter loads again instead of failing.
+	<-g.started
+	g.release <- result{err: boom}
+	expect(t, other, result{err: boom})
+	for range 4 {
+		expect(t, get(s, t.Context(), g), result{err: boom})
+	}
+	c.add(failBackoff)
+	retry := get(s, t.Context(), g)
+	<-g.started
+	g.release <- result{v: 1}
+	expect(t, retry, result{v: 1})
+	if n := g.calls.Load(); n != 3 {
+		t.Fatalf("%d loads, want 3", n)
+	}
+
+	c.add(2 * time.Second)
+	failing := get(s, t.Context(), g)
+	<-g.started
+	g.release <- result{err: boom}
+	expect(t, failing, result{v: 1})
 }
 
 func TestRefreshTargetsThePagesAnOrderChanges(t *testing.T) {
@@ -62,5 +177,9 @@ func TestRefreshTargetsThePagesAnOrderChanges(t *testing.T) {
 	other := viewer{page: "run", orderID: 13}
 	if other.refresh(&u) {
 		t.Error("unrelated order caused refresh")
+	}
+	behind := viewer{page: "store", behind: true}
+	if !behind.refresh(&update{}) {
+		t.Error("viewer with an old board waits for the next order event")
 	}
 }

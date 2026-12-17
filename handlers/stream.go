@@ -152,6 +152,9 @@ type viewer struct {
 	orderID int64
 	last    time.Time
 	cars    web.Event
+	// behind is true when the viewer last got a board that a newer order
+	// event had already replaced.
+	behind bool
 }
 
 var errOrderGone = errors.New("order no longer exists")
@@ -182,16 +185,18 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 	v.last = time.Now()
 	switch v.page {
 	case "store":
-		b, err := board(r)
+		b, current, err := boards.get(r, loadBoard)
 		if err != nil {
 			return err
 		}
+		v.behind = !current
 		return patch(views.StoreLive(b))
 	case "stats":
-		b, err := board(r)
+		b, current, err := boards.get(r, loadBoard)
 		if err != nil {
 			return err
 		}
+		v.behind = !current
 		return patch(views.StatsLive(b, u.online))
 	case "run":
 		order, err := model.Find[models.Order](r, v.orderID)
@@ -211,13 +216,14 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 }
 
 // Reconcile missed events, receipts, countdowns and delayed counter writes
-// every five seconds. Between reconciliations, refresh only affected pages.
+// every five seconds. Between reconciliations, refresh only affected pages,
+// and pages that got an old board while a newer one loaded.
 func (v *viewer) refresh(u *update) bool {
 	switch v.page {
 	case "stats":
-		return u.presenceChanged || len(u.changed) > 0
+		return u.presenceChanged || len(u.changed) > 0 || v.behind
 	case "store":
-		return len(u.changed) > 0
+		return len(u.changed) > 0 || v.behind
 	case "run":
 		_, ok := u.changed[v.orderID]
 		return ok
