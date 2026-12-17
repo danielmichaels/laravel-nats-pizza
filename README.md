@@ -44,10 +44,14 @@ After you change a `.templ` file, run `go tool templ generate -path views`.
 
 The store runs on one always-on machine with no volume. Each start, including the nightly reset at 06:00 UTC, opens a fresh store.
 
+Every push to `main` deploys with GitHub Actions. Set it up once:
+
 ```sh
-fly launch --no-deploy --copy-config
-fly secrets set APP_KEY="$(go run . key:generate --show)"
-fly deploy --ha=false
+fly apps create laravel-nats-pizza --org personal
+fly secrets set --stage -a laravel-nats-pizza APP_KEY="$(go run . key:generate --show)"
+fly tokens create deploy -a laravel-nats-pizza --expiry 8760h | gh secret set FLY_API_TOKEN
 ```
+
+The deploy token works only for this app and lasts a year. Run **Deploy** from the Actions tab to deploy without a push, or `fly deploy --ha=false` from a checkout.
 
 Keep it on one machine. The embedded NATS server and SQLite live on that machine.
