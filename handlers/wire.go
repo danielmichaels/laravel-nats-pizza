@@ -16,6 +16,28 @@ import (
 // payloadMax is the most of a payload that the wire sends to the browser.
 const payloadMax = 2048
 
+type wireFeed struct{ polled int }
+
+func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
+	store := isStore(m.Subject)
+	if !store && f.polled >= pollingPerSecond {
+		return views.WireMsg{}, false
+	}
+	row, ok := wireRow(m)
+	if ok && !store {
+		f.polled++
+	}
+	return row, ok
+}
+
+func (f *wireFeed) reset() { f.polled = 0 }
+
+func isStore(s string) bool {
+	return strings.HasPrefix(s, "pizza.") ||
+		strings.HasPrefix(s, "laravel.queues.") ||
+		strings.Contains(s, "_LOCKS.") && strings.Contains(s, "claim=3Apizza=2Eorders=2E")
+}
+
 // wireRow turns a NATS message into a row of the wire. It skips server
 // traffic and polling, decodes KV reads, and redacts guest IDs, session
 // IDs, CSRF tokens, and IP addresses everywhere else.
