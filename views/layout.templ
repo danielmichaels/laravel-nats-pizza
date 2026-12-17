@@ -218,8 +218,10 @@ templ WireStatus(live bool) {
 	}
 }
 
-templ WireRate(perSecond int) {
-	<span id="wire-rate" class="soft">{ strconv.Itoa(perSecond) }/s</span>
+// WireRate is the stream's heartbeat. The tick changes every second, so the
+// page sees a beat even when the rate stays the same.
+templ WireRate(perSecond int, tick int64) {
+	<span id="wire-rate" class="soft" data-tick={ strconv.FormatInt(tick, 10) }>{ strconv.Itoa(perSecond) }/s</span>
 }
 
 templ ErrorPage(status int, message string) {

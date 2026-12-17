@@ -103,6 +103,7 @@ tr.running td, tr.waiting td, tr.sleeping td { font-weight: 600; }
 #wire-peek { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 :root[data-wire] #wire-peek { visibility: hidden; }
 .wire-status.on { display: none; }
+.wire-status.stalled { color: var(--red); font-weight: 600; }
 .chevron { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; transition: transform .2s; }
 .peek[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 .open { display: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 320px; border-top: 1px solid var(--line); }

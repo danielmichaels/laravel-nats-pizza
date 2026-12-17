@@ -144,6 +144,7 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 	mapDirty := false
 	changed := make(map[int64]string)
 	count := 0
+	var ticks int64
 	var wire wireFeed
 	var rows []views.WireMsg
 	for {
@@ -204,7 +205,8 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				changed = make(map[int64]string)
 			}
 		case <-second.C:
-			rate, err := publicPatch(views.WireRate(count))
+			ticks++
+			rate, err := publicPatch(views.WireRate(count, ticks))
 			if err != nil {
 				return
 			}

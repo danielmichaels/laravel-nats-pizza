@@ -90,8 +90,37 @@
 		}
 		const latest = document.querySelector('#wire-rows .row.store .sj')?.textContent || ''
 		if ($('wire-peek').textContent !== latest) $('wire-peek').textContent = latest
-	}).observe($('wire'), { subtree: true, childList: true, attributes: true, attributeFilter: ['data-conn'] })
+		const tick = $('wire-rate')?.dataset.tick
+		if (tick && tick !== lastTick) beat(tick)
+	}).observe($('wire'), { subtree: true, childList: true, attributes: true, attributeFilter: ['data-conn', 'data-tick'] })
 	addEventListener('pagehide', () => leave(conn))
+
+	// The stream sends a rate every second. When it stops, say so instead
+	// of showing an old rate. Datastar reconnects on its own.
+	let lastTick = null
+	let beatAt = Date.now()
+	let stalled = false
+	const showStalled = (on) => {
+		stalled = on
+		const status = $('wire-status')
+		status.classList.toggle('on', !on)
+		status.classList.toggle('stalled', on)
+		status.textContent = on ? 'Updates paused' : 'live'
+		if (on) $('wire-rate').textContent = ''
+	}
+	const beat = (tick) => {
+		lastTick = tick
+		beatAt = Date.now()
+		if (stalled) showStalled(false)
+	}
+	const check = () => {
+		if (!stalled && Date.now() - beatAt > 5000) showStalled(true)
+	}
+	setInterval(check, 1000)
+	// Timers in background tabs can run late, and a restored page has no
+	// stream yet. Give the stream a fresh five seconds in both cases.
+	addEventListener('pageshow', (e) => { if (e.persisted) beatAt = Date.now() })
+	document.addEventListener('visibilitychange', () => { if (!document.hidden) check() })
 
 	const clock = (ms) => {
 		const s = Math.max(0, Math.ceil(ms / 1000))
