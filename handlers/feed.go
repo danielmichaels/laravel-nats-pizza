@@ -41,7 +41,6 @@ type batch struct {
 
 type update struct {
 	rate, cars      web.Event
-	board           boardPatch
 	online          []pizza.Presence
 	presenceChanged bool
 	changed         map[int64]string
@@ -67,6 +66,7 @@ func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
 		}
 		b = &broadcast{clients: make(map[chan batch]struct{}), cancel: cancel}
 		feed.current = b
+		boards.invalidate()
 		go func() {
 			defer sub.Unsubscribe()
 			defer watcher.Stop()
@@ -191,6 +191,11 @@ func (b *broadcast) run(ctx context.Context, msgs <-chan *nats.Msg, updates <-ch
 				}
 				rows = rows[:0]
 			}
+			if len(changed) > 0 {
+				boards.invalidate()
+				b.send(batch{tick: &update{cars: carPatch, online: list, changed: changed}})
+				changed = make(map[int64]string)
+			}
 		case <-second.C:
 			rate, err := publicPatch(views.WireRate(count))
 			if err != nil {
@@ -223,14 +228,8 @@ func (b *broadcast) run(ctx context.Context, msgs <-chan *nats.Msg, updates <-ch
 				}
 				mapDirty = false
 			}
-			if len(changed) > 0 {
-				boards.invalidate()
-				kitchen.invalidate()
-				drivers.invalidate()
-			}
-			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty, changed: changed}})
+			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty}})
 			presenceDirty = false
-			changed = make(map[int64]string)
 		}
 	}
 }

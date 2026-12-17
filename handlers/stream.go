@@ -54,7 +54,7 @@ func Stream(r *web.Request) *web.Response {
 	page := q.Get("page")
 	var orderID int64
 	switch page {
-	case "board", "stats", "order", "drive", "kitchen":
+	case "store", "stats":
 	case "run":
 		id, err := strconv.ParseInt(q.Get("order"), 10, 64)
 		if err != nil || id <= 0 {
@@ -112,7 +112,15 @@ func Stream(r *web.Request) *web.Response {
 			}
 			beat := time.NewTicker(pizza.PresenceBeat)
 			defer beat.Stop()
-			v := viewer{page: page, orderID: orderID, guest: g}
+			v := viewer{page: page, orderID: orderID}
+			if page != "stats" {
+				if err := v.write(r, batch{tick: &update{}}, send, patch); err != nil {
+					if errors.Is(err, errOrderGone) {
+						return nil
+					}
+					return err
+				}
+			}
 			for {
 				select {
 				case <-r.Done():
@@ -142,10 +150,8 @@ func Stream(r *web.Request) *web.Response {
 type viewer struct {
 	page    string
 	orderID int64
-	guest   *pizza.Guest
 	last    time.Time
 	cars    web.Event
-	orders  []models.Order
 }
 
 var errOrderGone = errors.New("order no longer exists")
@@ -159,51 +165,34 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		// The DOM keeps rows across navigation, even on a brand new stream.
 		return send(trimRows)
 	}
-	if err := send(u.rate); err != nil {
-		return err
+	if u.rate.Name != "" {
+		if err := send(u.rate); err != nil {
+			return err
+		}
 	}
-	if v.page == "board" && u.cars.Name != "" && u.cars.Data != v.cars.Data {
+	if u.cars.Name != "" && u.cars.Data != v.cars.Data {
 		if err := send(u.cars); err != nil {
 			return err
 		}
 		v.cars = u.cars
 	}
-	if time.Since(v.last) < 5*time.Second && !v.refresh(r, u) {
+	if time.Since(v.last) < 5*time.Second && !v.refresh(u) {
 		return nil
 	}
 	v.last = time.Now()
 	switch v.page {
-	case "board":
-		e, err := u.board.render(r)
+	case "store":
+		b, err := board(r)
 		if err != nil {
 			return err
 		}
-		return send(e)
+		return patch(views.StoreLive(b))
 	case "stats":
 		b, err := board(r)
 		if err != nil {
 			return err
 		}
 		return patch(views.StatsLive(b, u.online))
-	case "order":
-		orders, err := guestOrders(r, v.guest)
-		if err != nil {
-			return err
-		}
-		v.orders = orders
-		return patch(views.CustomerLive(orders))
-	case "kitchen":
-		tickets, err := kitchenOrders(r)
-		if err != nil {
-			return err
-		}
-		return patch(views.KitchenLive(tickets))
-	case "drive":
-		tickets, err := driveOrders(r)
-		if err != nil {
-			return err
-		}
-		return patch(views.DriveLive(tickets))
 	case "run":
 		order, err := model.Find[models.Order](r, v.orderID)
 		if db.IsNotFound(err) {
@@ -223,45 +212,15 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 
 // Reconcile missed events, receipts, countdowns and delayed counter writes
 // every five seconds. Between reconciliations, refresh only affected pages.
-func (v *viewer) refresh(ctx context.Context, u *update) bool {
+func (v *viewer) refresh(u *update) bool {
 	switch v.page {
 	case "stats":
 		return u.presenceChanged || len(u.changed) > 0
-	case "board":
+	case "store":
 		return len(u.changed) > 0
 	case "run":
 		_, ok := u.changed[v.orderID]
 		return ok
-	case "order":
-		for _, o := range v.orders {
-			if _, ok := u.changed[o.ID]; ok {
-				return true
-			}
-		}
-		// A placement carries no guest ID on the wire. Resolve ownership from
-		// the shared kitchen snapshot instead of querying every guest's history.
-		for _, status := range u.changed {
-			if status != models.Waiting {
-				continue
-			}
-			tickets, err := kitchenOrders(ctx)
-			if err != nil {
-				return true
-			}
-			for _, ticket := range tickets {
-				if ticket.GuestID == v.guest.ID && u.changed[ticket.ID] == models.Waiting {
-					return true
-				}
-			}
-			return false
-		}
-	case "kitchen", "drive":
-		for _, status := range u.changed {
-			if status == models.Ready || (v.page == "kitchen" && (status == models.Waiting || status == models.Baking)) ||
-				(v.page == "drive" && (status == models.Delivering || status == models.Delivered)) {
-				return true
-			}
-		}
 	}
 	return false
 }

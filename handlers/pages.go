@@ -3,9 +3,11 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,12 +24,16 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
 
-func Board(r *web.Request) *web.Response {
+func Store(r *web.Request) *web.Response {
+	menu, err := pizza.MenuFor(r, pizza.GuestOf(r))
+	if err != nil {
+		return web.Fail(err)
+	}
 	b, err := board(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	return views.Render(r, views.BoardPage(b, nil))
+	return views.Render(r, views.LinePage(menu, b))
 }
 
 func Stats(r *web.Request) *web.Response {
@@ -38,11 +44,23 @@ func Stats(r *web.Request) *web.Response {
 	return views.Render(r, views.StatsPage(b))
 }
 
+const recentDeliveries = 50
+
 func loadBoard(ctx context.Context) (views.Board, error) {
 	open, err := model.Query[models.Order]().WhereNe("status", models.Delivered).OrderBy("updated_at").Get(ctx)
 	if err != nil {
 		return views.Board{}, err
 	}
+	recent, err := model.Query[models.Order]().WhereEq("status", models.Delivered).OrderByDesc("id").Limit(recentDeliveries).Get(ctx)
+	if err != nil {
+		return views.Board{}, err
+	}
+	slices.SortFunc(recent, func(a, b models.Order) int {
+		if a.DeliveredAt == nil || b.DeliveredAt == nil {
+			return cmp.Compare(b.ID, a.ID)
+		}
+		return b.DeliveredAt.Compare(*a.DeliveredAt)
+	})
 	delivered, avg, err := pizza.Stats(ctx)
 	if err != nil {
 		return views.Board{}, err
@@ -51,8 +69,11 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 	if err != nil {
 		return views.Board{}, err
 	}
-	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Lanes: []views.Lane{
-		{Title: "Waiting for kitchen"}, {Title: "In the oven"}, {Title: "Ready for a driver"}, {Title: "On the road"},
+	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Recent: recent, Lanes: []views.Lane{
+		{Title: "Kitchen", Empty: "No tickets right now."},
+		{Title: "Oven", Empty: "The oven is empty."},
+		{Title: "Ready", Empty: "Nothing to deliver yet."},
+		{Title: "On the road", Empty: "No drivers out."},
 	}}
 	lane := map[string]int{models.Waiting: 0, models.Baking: 1, models.Ready: 2, models.Delivering: 3}
 	for _, o := range open {
@@ -60,23 +81,6 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 		b.Lanes[i].Orders = append(b.Lanes[i].Orders, o)
 	}
 	return b, nil
-}
-
-func Customer(r *web.Request) *web.Response {
-	g := pizza.GuestOf(r)
-	menu, err := pizza.MenuFor(r, g)
-	if err != nil {
-		return web.Fail(err)
-	}
-	orders, err := guestOrders(r, g)
-	if err != nil {
-		return web.Fail(err)
-	}
-	return views.Render(r, views.CustomerPage(menu, orders))
-}
-
-func guestOrders(ctx context.Context, g *pizza.Guest) ([]models.Order, error) {
-	return model.Query[models.Order]().WhereEq("guest_id", g.ID).OrderByDesc("id").Limit(3).Get(ctx)
 }
 
 var (
@@ -147,18 +151,6 @@ func limited(err error) *web.Response {
 	return web.Fail(err)
 }
 
-func Kitchen(r *web.Request) *web.Response {
-	orders, err := kitchenOrders(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	return views.Render(r, views.KitchenPage(orders))
-}
-
-func loadKitchen(ctx context.Context) ([]models.Order, error) {
-	return model.Query[models.Order]().WhereIn("status", []any{models.Waiting, models.Baking}).OrderBy("id").Get(ctx)
-}
-
 func Accept(r *web.Request) *web.Response {
 	order, res := find(r)
 	if res != nil {
@@ -172,18 +164,6 @@ func Accept(r *web.Request) *web.Response {
 		return web.Back().With("status", "Someone else took ticket #"+strconv.FormatInt(order.ID, 10)+".")
 	}
 	return web.Back().With("status", "Ticket #"+strconv.FormatInt(order.ID, 10)+" is yours. Into the oven it goes.")
-}
-
-func Drive(r *web.Request) *web.Response {
-	orders, err := driveOrders(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	return views.Render(r, views.DrivePage(orders))
-}
-
-func loadDrive(ctx context.Context) ([]models.Order, error) {
-	return model.Query[models.Order]().WhereIn("status", []any{models.Ready, models.Delivering}).OrderBy("id").Get(ctx)
 }
 
 func ClaimDelivery(r *web.Request) *web.Response {

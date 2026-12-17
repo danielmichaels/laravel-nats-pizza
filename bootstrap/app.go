@@ -55,6 +55,7 @@ func Options() laravel.Options {
 			cfg.ConfigureLocks = maxBytes(4 << 20)
 			cfg.ConfigureSessions = evictOld(32 << 20)
 			cfg.ConfigureFeatures = evictOld(8 << 20)
+			cfg.Driver.BlockFor = time.Second
 			cfg.Driver.ConfigureStream = maxBytes(64 << 20)
 		})},
 		Routes: laravel.Routes{
@@ -111,7 +112,7 @@ func rushHour(ctx context.Context) error {
 // renders other errors that a browser sees as the app's error page.
 func finishError(r *web.Request, res *web.Response, err error) *web.Response {
 	switch {
-	case r.ExpectsJSON(), err == nil, res.Status < 400:
+	case r.ExpectsJSON(), err == nil, res.Status < 400, !r.HasSession():
 		return res
 	case errors.Is(err, middleware.ErrCSRFTokenMismatch) && r.Method != http.MethodGet:
 		return web.Back().WithStatus(http.StatusSeeOther).With("status", "The page expired. Please try again.")

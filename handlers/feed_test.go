@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/danielmichaels/laravel-nats-pizza/models"
-	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
 
@@ -52,34 +51,16 @@ func TestSnapshotSharesConcurrentReadsAndRetriesFailures(t *testing.T) {
 	}
 }
 
-func TestRefreshTargetsOrderAndBothSidesOfHandoff(t *testing.T) {
+func TestRefreshTargetsThePagesAnOrderChanges(t *testing.T) {
 	u := update{changed: map[int64]string{42: models.Ready}}
-	for _, page := range []string{"board", "stats", "drive", "kitchen", "run", "order"} {
-		v := viewer{page: page, orderID: 42, orders: []models.Order{{ID: 42}}}
-		if !v.refresh(t.Context(), &u) {
+	for _, page := range []string{"store", "stats", "run"} {
+		v := viewer{page: page, orderID: 42}
+		if !v.refresh(&u) {
 			t.Errorf("missed %s", page)
 		}
 	}
-	run := viewer{page: "run", orderID: 13}
-	customer := viewer{page: "order", orders: []models.Order{{ID: 13}}}
-	if run.refresh(t.Context(), &u) || customer.refresh(t.Context(), &u) {
+	other := viewer{page: "run", orderID: 13}
+	if other.refresh(&u) {
 		t.Error("unrelated order caused refresh")
-	}
-}
-
-func TestPlacementRefreshesOnlyItsCustomer(t *testing.T) {
-	kitchen.invalidate()
-	defer kitchen.invalidate()
-	_, err := kitchen.get(t.Context(), func(context.Context) ([]models.Order, error) {
-		return []models.Order{{ID: 42, GuestID: "owner"}, {ID: 41, GuestID: "other"}}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := update{changed: map[int64]string{42: models.Waiting}}
-	owner := viewer{page: "order", guest: &pizza.Guest{ID: "owner"}}
-	other := viewer{page: "order", guest: &pizza.Guest{ID: "other"}}
-	if !owner.refresh(t.Context(), &u) || other.refresh(t.Context(), &u) {
-		t.Fatal("placement refreshed the wrong customers")
 	}
 }

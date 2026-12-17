@@ -16,10 +16,14 @@ import (
 // payloadMax is the most of a payload that the wire sends to the browser.
 const payloadMax = 2048
 
+const workerCheckEvery = 10 * time.Second
+
 type wireFeed struct {
 	polled int
 	// Only the actual replies to observed quote requests bypass sampling.
 	quotes map[string]time.Time
+	checks map[string]time.Time
+	hidden map[string]time.Time
 }
 
 func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
@@ -33,6 +37,9 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	if quoted {
 		delete(f.quotes, m.Subject)
 	}
+	if f.repeatsCheck(m) {
+		return views.WireMsg{}, false
+	}
 	store := quoted || isStore(m.Subject)
 	if !store && f.polled >= pollingPerSecond {
 		return views.WireMsg{}, false
@@ -41,11 +48,40 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	if ok && !store {
 		f.polled++
 	}
+	row.Store = store
+	if quoted {
+		row.Note = "The price comes back. Request and reply."
+	}
 	return row, ok
+}
+
+func (f *wireFeed) repeatsCheck(m *nats.Msg) bool {
+	if _, ok := f.hidden[m.Subject]; ok {
+		delete(f.hidden, m.Subject)
+		return true
+	}
+	key := string(m.Data)
+	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") || !strings.Contains(key, "laravel=3Aqueue") {
+		return false
+	}
+	if f.checks == nil {
+		f.checks, f.hidden = make(map[string]time.Time), make(map[string]time.Time)
+	}
+	if time.Since(f.checks[key]) >= workerCheckEvery {
+		f.checks[key] = time.Now()
+		return false
+	}
+	f.hidden[m.Reply] = time.Now()
+	return true
 }
 
 func (f *wireFeed) reset() {
 	f.polled = 0
+	for reply, start := range f.hidden {
+		if time.Since(start) > 5*time.Second {
+			delete(f.hidden, reply)
+		}
+	}
 	for reply, start := range f.quotes {
 		if time.Since(start) > 5*time.Second {
 			delete(f.quotes, reply)
@@ -80,6 +116,7 @@ func wireRow(m *nats.Msg) (views.WireMsg, bool) {
 	if len(data) > payloadMax {
 		data = data[:payloadMax] + "…"
 	}
+	row.Note = noteOf(s, data)
 	row.Subject = redact.String(s)
 	row.Payload = redact.String(data)
 	row.Headers = redact.String(headers(m.Header))
