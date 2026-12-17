@@ -2,4 +2,5 @@
 /storage/
 *.sqlite*
 /app
-/.amp/
+/.amp/*
+!/.amp/services.yaml

@@ -1,0 +1,8 @@
+services:
+  pizza:
+    command: go build -o app . && APP_URL="$PUBLIC_URL" SERVER_PORT="$PORT" bash deploy/start.sh
+    health: /up
+    portal:
+      url: /
+      title: JetStream Pizza
+      description: The dispatch board. Use the Order, Kitchen, and Drive tabs to play each role.
