@@ -1,0 +1,142 @@
+package views
+
+import "strconv"
+
+// Page describes the frame around a page. Stream is the URL of the page's
+// SSE stream, which patches its live parts and the NATS wire. Light pages
+// use the storefront colours.
+type Page struct {
+	Title  string
+	Nav    string
+	Stream string
+	Light  bool
+}
+
+templ document(p Page) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ p.Title } · JetStream Pizza</title>
+			<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>"/>
+			<link rel="stylesheet" href={ Asset(ctx, "/app.css") }/>
+			<script type="module" src={ Asset(ctx, "/vendor/datastar-1.0.5.js") }></script>
+		</head>
+		<body>
+			{ children... }
+		</body>
+	</html>
+}
+
+// AppLayout frames a page. A Datastar form gets #page, and a normal visit
+// gets the whole document.
+templ AppLayout(p Page) {
+	if partial(ctx) {
+		@pageMain(p) {
+			{ children... }
+		}
+	} else {
+		@document(p) {
+			@nav(p)
+			@pageMain(p) {
+				{ children... }
+			}
+			@wire(p)
+		}
+	}
+}
+
+templ nav(p Page) {
+	<header class="nav">
+		<a class="brand" href="/"><span class="logo">●</span> JetStream Pizza</a>
+		<nav class="tabs">
+			@tab(p, "dispatch", "/", "Dispatch")
+			@tab(p, "order", "/order", "Order")
+			@tab(p, "kitchen", "/kitchen", "Kitchen")
+			@tab(p, "drive", "/drive", "Drive")
+		</nav>
+		<span class="you">You are <b>{ guest(ctx).Name }</b></span>
+	</header>
+}
+
+templ tab(p Page, name, href, label string) {
+	<a href={ templ.SafeURL(href) } if p.Nav == name {
+	aria-current="page"
+}>{ label }</a>
+}
+
+templ pageMain(p Page) {
+	<main id="page" class={ templ.KV("light", p.Light) }>
+		if s := status(ctx); s != "" {
+			<div class="flash" role="status">{ s }</div>
+		}
+		{ children... }
+	</main>
+}
+
+var wireKinds = []string{"all", "durable", "core", "request", "queue", "kv", "jetstream"}
+
+templ wire(p Page) {
+	<section
+		id="wire"
+		class="wire"
+		data-signals:filter="'all'"
+		data-attr:data-filter="$filter"
+		if p.Stream != "" {
+			data-init={ "@get('" + p.Stream + "', {openWhenHidden: true})" }
+		}
+	>
+		<div class="wire-h">
+			<b>NATS wire</b>
+			<span id="wire-status" class="wire-status">connecting…</span>
+			<div class="filters">
+				for _, k := range wireKinds {
+					<button type="button" data-on:click={ "$filter = '" + k + "'" } data-attr:aria-pressed={ "$filter == '" + k + "'" }>{ k }</button>
+				}
+			</div>
+			<span id="wire-rate" class="muted"></span>
+		</div>
+		<div id="wire-rows" class="wire-rows"></div>
+	</section>
+}
+
+// WireMsg is one NATS message as the wire shows it.
+type WireMsg struct {
+	ID      int
+	Time    string
+	Kind    string
+	Subject string
+	Payload string
+}
+
+templ WireRow(m WireMsg) {
+	<div id={ "w-" + strconv.Itoa(m.ID) } class={ "row", "k-" + m.Kind }>
+		<span class="tm">{ m.Time }</span>
+		<span class={ "kind", m.Kind }>{ m.Kind }</span>
+		<span class="sj">{ m.Subject }</span>
+		<span class="pl">{ m.Payload }</span>
+	</div>
+}
+
+templ WireStatus(live bool) {
+	if live {
+		<span id="wire-status" class="wire-status on">live</span>
+	} else {
+		<span id="wire-status" class="wire-status">connecting…</span>
+	}
+}
+
+templ WireRate(perSecond int) {
+	<span id="wire-rate" class="muted">{ strconv.Itoa(perSecond) }/s</span>
+}
+
+templ ErrorPage(status int, message string) {
+	@AppLayout(Page{Title: strconv.Itoa(status)}) {
+		<div class="card center">
+			<h1>{ strconv.Itoa(status) }</h1>
+			<p>{ message }</p>
+			<p><a href="/">Back to dispatch</a></p>
+		</div>
+	}
+}

@@ -1,0 +1,36 @@
+package migrations
+
+import (
+	"context"
+
+	"go.laravel.com/db"
+	"go.laravel.com/queue"
+	"go.laravel.com/schema"
+	"go.laravel.com/workflow"
+)
+
+var All = []db.Migration{
+	{Name: "0001_01_01_000002_create_jobs_table", Run: queue.CreateTables},
+	{Name: "2026_12_17_000000_create_workflow_tables", Run: workflow.CreateTables},
+	{Name: "2026_12_17_000001_create_orders_table", Run: createOrdersTable},
+}
+
+func createOrdersTable(ctx context.Context) error {
+	return schema.Create(ctx, "orders", func(table *schema.Blueprint) {
+		table.ID()
+		table.String("guest_id").Index()
+		table.String("guest_name")
+		table.String("pizza")
+		table.String("pizza_name")
+		table.Integer("cents")
+		table.String("status").Index()
+		table.Integer("house")
+		table.String("cook_name").Default("")
+		table.String("driver_name").Default("")
+		table.Integer("rating").Default(0)
+		table.String("run_id").Default("")
+		table.Timestamp("receipt_at").Nullable()
+		table.Timestamp("delivered_at").Nullable()
+		table.Timestamps()
+	})
+}

@@ -1,0 +1,29 @@
+# One always-on machine runs the whole store, with no volume: every start
+# is a fresh store. Deploy with: fly deploy --ha=false
+app = "laravel-nats-pizza"
+primary_region = "syd"
+
+[env]
+  APP_NAME = "pizza"
+  APP_URL = "https://laravel-nats-pizza.fly.dev"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/up"
+    timeout = "5s"
+
+[[restart]]
+  policy = "always"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

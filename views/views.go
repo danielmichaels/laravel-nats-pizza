@@ -1,0 +1,179 @@
+// Package views renders the store's pages with Templ. Components read the
+// request through ctx: Render and Fragment connect it.
+package views
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"html/template"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/a-h/templ"
+	"go.laravel.com/config"
+	"go.laravel.com/web"
+
+	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+)
+
+type requestKey struct{}
+
+// Render renders the component into an HTML response. It renders into
+// memory first, so an error becomes an error page, not half a page.
+func Render(r *web.Request, c templ.Component) *web.Response {
+	html, err := Fragment(r, c)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.HTML(html)
+}
+
+// Fragment renders the component to a string, such as for an SSE patch.
+func Fragment(r *web.Request, c templ.Component) (string, error) {
+	var html bytes.Buffer
+	if err := c.Render(context.WithValue(r, requestKey{}, r), &html); err != nil {
+		return "", fmt.Errorf("views: render: %w", err)
+	}
+	return html.String(), nil
+}
+
+func request(ctx context.Context) *web.Request {
+	r, ok := ctx.Value(requestKey{}).(*web.Request)
+	if !ok {
+		panic("views: render the component with views.Render")
+	}
+	return r
+}
+
+// partial reports whether a Datastar form asked for the page.
+func partial(ctx context.Context) bool {
+	return request(ctx).Header.Get("Datastar-Request") == "true"
+}
+
+func guest(ctx context.Context) *pizza.Guest { return pizza.GuestOf(request(ctx)) }
+
+// CSRFField is the hidden _token field every form that posts needs.
+func CSRFField(ctx context.Context) templ.Component {
+	r := request(ctx)
+	if !r.HasSession() {
+		return templ.NopComponent
+	}
+	return templ.Raw(`<input type="hidden" name="_token" value="` + template.HTMLEscapeString(r.Session().Token()) + `" autocomplete="off">`)
+}
+
+// status is the flashed "status" message, set with .With("status", ...).
+func status(ctx context.Context) string {
+	r := request(ctx)
+	if !r.HasSession() {
+		return ""
+	}
+	s, _ := r.Session().Get("status").(string)
+	return s
+}
+
+var assetVersions sync.Map
+
+// Asset is the URL of a file in the public directory with a version that
+// changes with its content, so browsers fetch a changed file after a deploy.
+func Asset(ctx context.Context, path string) string {
+	if v, ok := assetVersions.Load(path); ok {
+		return v.(string)
+	}
+	url := path
+	data, err := os.ReadFile(filepath.Join(config.From(request(ctx)).App.PublicPath(), filepath.FromSlash(path)))
+	if err == nil {
+		sum := sha256.Sum256(data)
+		url += "?v=" + hex.EncodeToString(sum[:4])
+		assetVersions.Store(path, url)
+	}
+	return url
+}
+
+// stay makes a form post with Datastar and morph the page it redirects back
+// to. Use it only on forms that return to the page they are on.
+func stay() templ.Attributes {
+	return templ.Attributes{"data-on:submit__prevent": "@post(el.action, {contentType: 'form'})"}
+}
+
+func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
+
+func secs(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+}
+
+func orderURL(id int64) templ.SafeURL { return templ.SafeURL(fmt.Sprintf("/orders/%d", id)) }
+
+func postURL(format string, id int64) templ.SafeURL {
+	return templ.SafeURL(fmt.Sprintf(format, id))
+}
+
+// Lane is one column of the dispatch board.
+type Lane struct {
+	Title  string
+	Orders []models.Order
+}
+
+// Board is what the dispatch board shows.
+type Board struct {
+	Open      int
+	Delivered int64
+	Average   time.Duration
+	Lanes     []Lane
+}
+
+// Car is a driver on the map.
+type Car struct {
+	OrderID int64
+	Driver  string
+	X, Y    float64
+	House   int
+}
+
+func house(i int) [2]float64 { return pizza.Houses[i%len(pizza.Houses)] }
+
+// trackerSteps are the steps of the customer's order tracker.
+var trackerSteps = []struct{ Status, Label string }{
+	{models.Waiting, "Placed"},
+	{models.Baking, "Baking"},
+	{models.Ready, "Ready"},
+	{models.Delivering, "On the way"},
+	{models.Delivered, "Delivered"},
+}
+
+func stepClass(order models.Order, i int) string {
+	now := 0
+	for n, s := range trackerSteps {
+		if s.Status == order.Status {
+			now = n
+		}
+	}
+	switch {
+	case i < now || order.Status == models.Delivered:
+		return "done"
+	case i == now:
+		return "on"
+	}
+	return ""
+}
+
+// rateable reports whether the guest can still rate the delivered order.
+func rateable(o models.Order) bool {
+	return o.Status == models.Delivered && o.Rating == 0 && o.DeliveredAt != nil && time.Since(*o.DeliveredAt) < pizza.RateWithin
+}
+
+func stars(n int64) string {
+	s := ""
+	for range n {
+		s += "★"
+	}
+	return s
+}

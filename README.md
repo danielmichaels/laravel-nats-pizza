@@ -1,0 +1,53 @@
+# JetStream Pizza
+
+A small pizza store game that shows every part of [laravel-nats](https://github.com/danielmichaels/laravel-nats). Order a pizza, cook it in the kitchen, drive it to the house, and watch each NATS message go over the wire at the bottom of the page.
+
+The store is open to anyone. There are no accounts and no free text: each visitor gets a generated name, and bots fill in for anyone who walks away.
+
+## What it shows
+
+| Store part | laravel-nats feature |
+| --- | --- |
+| Each order is a workflow: wait for a cook, bake, wait for a driver, drive, wait for a rating | Durable workflows on the NATS queue (`orders.deliver`) |
+| A cook or driver claims an order | Workflow resume, guarded by a cache lock |
+| The oven timer and the bot that takes over after 30 seconds | Delayed jobs and timed waits |
+| Receipts print once, even when a message arrives twice | Durable subscription and a job with a deduplication ID |
+| Delivered count and average delivery time | Durable subscription that replays from the start into cache counters |
+| Price quote when you order | Request and reply (`pizza.pricing.quote`) |
+| Live driver position on the map | Core NATS publish (`pizza.drivers.location`) |
+| The order and its message are saved together | Transactional outbox |
+| The menu | Cache (`cache.Remember`) on JetStream KV |
+| Your guest name | Sessions on JetStream KV |
+| Half the guests can't see the Hawaiian | Feature flag on JetStream KV |
+| Order limits per guest and per IP address | Rate limits on JetStream KV |
+| Rush hour and the nightly reset | Scheduler with a single runner |
+| The audit log | Queue group subscription with set concurrency |
+
+The pages update over Server-Sent Events with [Datastar](https://data-star.dev). The NATS wire hides session data, KV keys, and system subjects, and shows payloads only for `pizza.*` subjects and quote replies.
+
+## Run it locally
+
+You need Go 1.27.
+
+```sh
+cp .env.example .env
+go run . key:generate --show   # put the key in APP_KEY
+go build -o app .
+bash deploy/start.sh
+```
+
+Open http://localhost:8000. `deploy/start.sh` wipes the database and the NATS data, runs the migrations, and starts the web server, the queue worker, `nats:listen`, and the scheduler. The four processes share one embedded NATS server in `storage/nats`.
+
+After you change a `.templ` file, run `go tool templ generate -path views`.
+
+## Deploy to Fly
+
+The store runs on one always-on machine with no volume. Each start, including the nightly reset at 06:00 UTC, opens a fresh store.
+
+```sh
+fly launch --no-deploy --copy-config
+fly secrets set APP_KEY="$(go run . key:generate --show)"
+fly deploy --ha=false
+```
+
+Keep it on one machine. The embedded NATS server and SQLite live on that machine.
