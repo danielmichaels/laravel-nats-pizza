@@ -1,16 +1,20 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/a-h/templ"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/nats-io/nuid"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -30,6 +34,27 @@ const (
 // when the next page's stream starts.
 var rowIDs atomic.Int64
 
+// streams are the open streams by connection ID, so a page that closes
+// can stop its stream even when a proxy keeps the connection open.
+var streams sync.Map
+
+type openStream struct {
+	guest string
+	stop  chan struct{}
+}
+
+// Leave stops the guest's stream with the connection ID. Pages send it
+// when they close or navigate away.
+func Leave(r *web.Request) *web.Response {
+	conn := r.FormValue("conn")
+	if s, ok := streams.Load(conn); ok && s.(openStream).guest == pizza.GuestOf(r).ID {
+		if _, ok := streams.LoadAndDelete(conn); ok {
+			close(s.(openStream).stop)
+		}
+	}
+	return web.NoContent()
+}
+
 // Stream keeps a page live over SSE. It reads every NATS message on the
 // server, prepends the safe ones to the wire, moves the cars on the map,
 // and patches the page's live part when an order changes.
@@ -45,11 +70,44 @@ func Stream(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	presence, err := pizza.PresenceBucket(r, nc)
+	if err != nil {
+		sub.Unsubscribe()
+		return web.Fail(err)
+	}
+	g := pizza.GuestOf(r)
+	me := pizza.Presence{
+		Conn: nuid.Next(), GuestID: g.ID, Name: g.Name, Page: page,
+		Device: pizza.Device(r.UserAgent()), Since: time.Now(),
+	}
 
 	return web.EventStream{
 		WithoutEndEvent: true,
 		Stream: func(send func(web.Event) error) error {
 			defer sub.Unsubscribe()
+			stop := make(chan struct{})
+			streams.Store(me.Conn, openStream{guest: g.ID, stop: stop})
+			defer streams.Delete(me.Conn)
+			if err := pizza.Announce(r, presence, me); err != nil {
+				return err
+			}
+			defer func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = presence.Delete(ctx, me.Conn)
+			}()
+			// The stats page watches who is online.
+			online := pizza.Online{}
+			var updates <-chan jetstream.KeyValueEntry
+			if page == "stats" {
+				watcher, err := presence.WatchAll(r)
+				if err != nil {
+					return err
+				}
+				defer watcher.Stop()
+				updates = watcher.Updates()
+			}
+			beat := time.Now()
 			patch := func(c templ.Component, selector, mode string) error {
 				html, err := views.Fragment(r, c)
 				if err != nil {
@@ -58,6 +116,9 @@ func Stream(r *web.Request) *web.Response {
 				return send(patchEvent(html, selector, mode))
 			}
 			if err := patch(views.WireStatus(true), "", ""); err != nil {
+				return err
+			}
+			if err := patch(views.StreamConn(me.Conn), "", ""); err != nil {
 				return err
 			}
 
@@ -72,6 +133,8 @@ func Stream(r *web.Request) *web.Response {
 			for {
 				select {
 				case <-r.Done():
+					return nil
+				case <-stop:
 					return nil
 				case m := <-msgs:
 					perSecond++
@@ -105,7 +168,20 @@ func Stream(r *web.Request) *web.Response {
 					if err := patch(views.WireRow(row), "#wire-rows", "prepend"); err != nil {
 						return err
 					}
+				case e := <-updates:
+					if online.Apply(e) {
+						dirty = true
+					}
 				case <-tick.C:
+					if time.Since(beat) >= pizza.PresenceBeat {
+						if err := pizza.Announce(r, presence, me); err != nil {
+							return err
+						}
+						beat = time.Now()
+					}
+					if online.Prune() {
+						dirty = true
+					}
 					if err := patch(views.WireRate(perSecond), "", ""); err != nil {
 						return err
 					}
@@ -134,7 +210,7 @@ func Stream(r *web.Request) *web.Response {
 						mapDirty = false
 					}
 					if dirty || time.Since(last) >= 5*time.Second {
-						c, err := live(r, page, orderID)
+						c, err := live(r, page, orderID, online)
 						if err != nil {
 							return err
 						}
@@ -152,8 +228,11 @@ func Stream(r *web.Request) *web.Response {
 }
 
 // live is the part of the page that changes with the orders.
-func live(r *web.Request, page string, orderID int64) (templ.Component, error) {
+func live(r *web.Request, page string, orderID int64, online pizza.Online) (templ.Component, error) {
 	switch page {
+	case "stats":
+		b, err := board(r)
+		return views.StatsLive(b, online.List()), err
 	case "board":
 		b, err := board(r)
 		return views.BoardLive(b), err

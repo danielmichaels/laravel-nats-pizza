@@ -36,6 +36,9 @@ main { flex: 1; padding: 16px; }
 @media (max-width: 860px) { .board { grid-template-columns: 1fr; } }
 .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 14px; }
 .stat.till b { color: var(--basil); }
+.online td:first-child { display: flex; align-items: center; gap: 8px; }
+.dot-on { width: 8px; height: 8px; border-radius: 50%; background: var(--basil); box-shadow: 0 0 0 3px #12301f; }
+.you-badge { font-size: 11px; color: var(--cheese); border: 1px solid #5a4815; border-radius: 999px; padding: 0 7px; }
 .tracker .price { margin: 4px 0 0; }
 .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--mute); font-size: 13px; }

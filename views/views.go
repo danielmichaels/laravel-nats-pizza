@@ -119,6 +119,20 @@ func nonce() string {
 	return hex.EncodeToString(b)
 }
 
+// pageName is what a stream's page is called in the nav.
+func pageName(page string) string {
+	switch page {
+	case "board":
+		return "Dispatch"
+	case "run":
+		return "Order run"
+	}
+	if page == "" {
+		return "–"
+	}
+	return strings.ToUpper(page[:1]) + page[1:]
+}
+
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
 func secs(d time.Duration) string {

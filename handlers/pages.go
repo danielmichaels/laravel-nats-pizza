@@ -30,6 +30,14 @@ func Board(r *web.Request) *web.Response {
 	return views.Render(r, views.BoardPage(b, nil))
 }
 
+func Stats(r *web.Request) *web.Response {
+	b, err := board(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return views.Render(r, views.StatsPage(b))
+}
+
 func board(ctx context.Context) (views.Board, error) {
 	open, err := model.Query[models.Order]().WhereNe("status", models.Delivered).OrderBy("updated_at").Get(ctx)
 	if err != nil {

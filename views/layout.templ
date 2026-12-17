@@ -57,6 +57,7 @@ templ nav(p Page) {
 			@tab(p, "order", "/order", "Order")
 			@tab(p, "kitchen", "/kitchen", "Kitchen")
 			@tab(p, "drive", "/drive", "Drive")
+			@tab(p, "stats", "/stats", "Stats")
 		</nav>
 		<span class="you">You are <b>{ guest(ctx).Name }</b></span>
 	</header>
@@ -123,6 +124,21 @@ const wireDetailJS = `
 		const row = e.target.closest('.wire .row')
 		if (row) open(row)
 	})
+	// A page tells the server when its stream ends: on navigation, when a
+	// new stream replaces it, and when the tab closes.
+	let conn = null
+	const leave = (id) => {
+		if (!id) return
+		const body = new URLSearchParams({ conn: id })
+		const token = document.querySelector('#conn input[name=_token]')
+		if (token) body.set('_token', token.value)
+		navigator.sendBeacon('/presence/leave', body)
+	}
+	new MutationObserver(() => {
+		const id = document.getElementById('conn')?.dataset.conn
+		if (id && id !== conn) { leave(conn); conn = id }
+	}).observe(document.getElementById('wire'), { subtree: true, childList: true, attributes: true, attributeFilter: ['data-conn'] })
+	addEventListener('pagehide', () => leave(conn))
 	document.addEventListener('keydown', (e) => {
 		if (e.key === 'Escape' && !panel.hidden) return close()
 		const row = e.target.closest && e.target.closest('.wire .row')
@@ -154,6 +170,7 @@ templ wire(p Page) {
 			<span id="wire-rate" class="muted"></span>
 			<button type="button" class="pause" data-on:click={ pauseWire } data-text="$paused ? 'Resume' : 'Pause'">Pause</button>
 		</div>
+		<span id="conn" hidden></span>
 		<div id="wire-rows" class="wire-rows"></div>
 		<aside id="wire-detail" class="wire-detail" hidden aria-label="NATS message">
 			<div class="wd-h">
@@ -199,6 +216,14 @@ templ WireRow(m WireMsg) {
 		<span class="sj">{ m.Subject }</span>
 		<span class="pl">{ m.Payload }</span>
 	</div>
+}
+
+// StreamConn tells the page its stream's connection ID, so the page can
+// say when it leaves.
+templ StreamConn(conn string) {
+	<span id="conn" hidden data-conn={ conn }>
+		@CSRFField(ctx)
+	</span>
 }
 
 templ WireStatus(live bool) {

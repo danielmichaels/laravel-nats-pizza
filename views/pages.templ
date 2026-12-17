@@ -374,3 +374,68 @@ templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
 		}
 	</div>
 }
+
+templ StatsPage(b Board) {
+	@AppLayout(Page{Title: "Stats", Nav: "stats", Stream: "/stream?page=stats"}) {
+		<div class="detail">
+			<h1>Stats</h1>
+			<p class="muted">Each open page keeps a key in the NATS KV bucket <code>PIZZA_PRESENCE</code> while it is connected, and refreshes it every 5 seconds. This page watches the bucket, so a page shows up the moment it opens and leaves the moment it closes.</p>
+			@StatsLive(b, nil)
+		</div>
+	}
+}
+
+templ StatsLive(b Board, online []pizza.Presence) {
+	<div id="stats-live">
+		<div class="stats">
+			<div class="stat"><b>{ strconv.Itoa(b.Open) }</b><span>open orders</span></div>
+			<div class="stat"><b>{ strconv.FormatInt(b.Delivered, 10) }</b><span>delivered</span></div>
+			<div class="stat">
+				<b>
+					if b.Delivered > 0 {
+						{ secs(b.Average) }
+					} else {
+						–
+					}
+				</b>
+				<span>avg delivery</span>
+			</div>
+			<div class="stat till"><b>{ money(b.Till.Total()) }</b><span>taken today</span></div>
+		</div>
+		<h2>
+			if online == nil {
+				Online now
+			} else {
+				Online now · { strconv.Itoa(len(online)) }
+				if len(online) == 1 {
+					page
+				} else {
+					pages
+				}
+			}
+		</h2>
+		if online == nil {
+			<p class="muted">Checking who is online…</p>
+		} else {
+			<table class="steps-table online">
+				<thead><tr><th>Who</th><th>Page</th><th>Device</th><th>Connected</th></tr></thead>
+				<tbody>
+					for _, p := range online {
+						<tr>
+							<td>
+								<span class="dot-on"></span>
+								{ p.Name }
+								if p.GuestID == guest(ctx).ID {
+									<span class="you-badge">you</span>
+								}
+							</td>
+							<td>{ pageName(p.Page) }</td>
+							<td>{ p.Device }</td>
+							<td class="mono">{ secs(time.Since(p.Since)) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</div>
+}
