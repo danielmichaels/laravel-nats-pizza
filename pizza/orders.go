@@ -98,7 +98,10 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 		return models.Order{}, ErrFull
 	}
 	house := rand.IntN(len(Houses))
-	quote, err := laravelnats.Request[Quote](ctx, SubjectQuote, QuoteRequest{Pizza: p.Slug, Cents: p.Cents, House: house})
+	quote, err := quoteFor(ctx, p, house)
+	if ctx.Err() != nil {
+		return models.Order{}, ctx.Err()
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "no price quote, using the menu price", "error", err)
 		quote = Quote{Pizza: p.Cents, Delivery: DeliveryFee(house)}
@@ -126,6 +129,18 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 		return model.Update(ctx, &order, db.Values{"run_id": string(id)})
 	})
 	return order, err
+}
+
+// QuoteWithin bounds the wait for a price. When the pricing service is
+// down, NATS normally answers at once that nobody can reply. A wire viewer
+// subscribes to >, so it receives the request too, and NATS then waits for
+// a reply that never comes.
+const QuoteWithin = 500 * time.Millisecond
+
+func quoteFor(ctx context.Context, p Pizza, house int) (Quote, error) {
+	ctx, cancel := context.WithTimeout(ctx, QuoteWithin)
+	defer cancel()
+	return laravelnats.Request[Quote](ctx, SubjectQuote, QuoteRequest{Pizza: p.Slug, Cents: p.Cents, House: house})
 }
 
 // PlaceOrder places a guest's order from the queue. The order form
