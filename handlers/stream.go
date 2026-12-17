@@ -26,8 +26,8 @@ import (
 )
 
 const (
-	rowsPerSecond = 25
-	rowsKept      = 80
+	pollingPerSecond = 3
+	rowsKept         = 80
 )
 
 // rowIDs numbers wire rows across streams, since a page keeps its rows
@@ -129,6 +129,7 @@ func Stream(r *web.Request) *web.Response {
 			dirty, mapDirty := true, false
 			last := time.Now()
 			perSecond, shown, rows := 0, 0, 0
+			var wire wireFeed
 
 			for {
 				select {
@@ -155,10 +156,7 @@ func Stream(r *web.Request) *web.Response {
 							mapDirty = true
 						}
 					}
-					if shown >= rowsPerSecond {
-						continue
-					}
-					row, ok := wireRow(m)
+					row, ok := wire.take(m)
 					if !ok {
 						continue
 					}
@@ -191,6 +189,7 @@ func Stream(r *web.Request) *web.Response {
 						}
 					}
 					perSecond, shown = 0, 0
+					wire.reset()
 					for id, t := range seen {
 						if time.Since(t) > 3*time.Second {
 							delete(cars, id)
