@@ -61,7 +61,7 @@ func (f *wireFeed) repeatsCheck(m *nats.Msg) bool {
 		return true
 	}
 	key := string(m.Data)
-	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") || !strings.Contains(key, "laravel=3Aqueue") {
+	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") || !strings.Contains(key, ".=laravel.queue") {
 		return false
 	}
 	if f.checks == nil {
@@ -92,7 +92,7 @@ func (f *wireFeed) reset() {
 func isStore(s string) bool {
 	return strings.HasPrefix(s, "pizza.") ||
 		strings.HasPrefix(s, "laravel.queues.") ||
-		strings.Contains(s, "_LOCKS.") && strings.Contains(s, "claim=3Apizza=2Eorders=2E")
+		strings.HasPrefix(s, "$KV.LARAVEL_LOCKS.") && strings.Contains(s, ".claim.orders.")
 }
 
 // wireRow turns a NATS message into a row of the wire. It skips server

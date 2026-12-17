@@ -43,8 +43,8 @@ func (j PrintReceipt) Handle(ctx context.Context) error {
 }
 
 const (
-	statsDelivered = "stats:delivered"
-	statsSeconds   = "stats:seconds"
+	statsDelivered = "stats.delivered"
+	statsSeconds   = "stats.seconds"
 )
 
 func countDelivery(ctx context.Context, e OrderDelivered) error {
@@ -69,7 +69,7 @@ func Stats(ctx context.Context) (int64, time.Duration, error) {
 // subscription replays every order placed today when it starts, and it
 // rings each order up once, even when a message arrives twice.
 var tillKeys = struct{ Orders, Pizzas, Surcharges, Delivery string }{
-	"till:orders", "till:pizzas", "till:surcharges", "till:delivery",
+	"till.orders", "till.pizzas", "till.surcharges", "till.delivery",
 }
 
 // Till is the money the store has taken today.
@@ -80,7 +80,7 @@ type Till struct {
 func (t Till) Total() int64 { return t.Pizzas + t.Surcharges + t.Delivery }
 
 func ring(ctx context.Context, e OrderPlaced) error {
-	first, err := cache.Add(ctx, fmt.Sprintf("till:rung:%d", e.OrderID), true, 24*time.Hour)
+	first, err := cache.Add(ctx, fmt.Sprintf("till.rung.%d", e.OrderID), true, 24*time.Hour)
 	if err != nil || !first {
 		return err
 	}

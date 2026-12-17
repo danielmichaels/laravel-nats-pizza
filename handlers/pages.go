@@ -104,7 +104,7 @@ func Place(r *web.Request) *web.Response {
 	formID := "order-" + g.ID + "-" + nonce
 	// A repeat of a form skips the rate limits, so a double-click counts
 	// once. The queue then drops the repeat by its deduplication ID.
-	first, err := cache.Add(r, "form:"+formID, true, 5*time.Minute)
+	first, err := cache.Add(r, "form."+formID, true, 5*time.Minute)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -138,7 +138,7 @@ func limit(r *web.Request, g *pizza.Guest, formID string) *web.Response {
 	if err == nil {
 		return nil
 	}
-	if forgetErr := cache.Forget(r, "form:"+formID); forgetErr != nil {
+	if forgetErr := cache.Forget(r, "form."+formID); forgetErr != nil {
 		return web.Fail(forgetErr)
 	}
 	return limited(err)

@@ -12,7 +12,7 @@ COPY --from=build /out/app ./app
 COPY deploy/start.sh ./start.sh
 ENV APP_ENV=production APP_DEBUG=false SERVER_HOST=0.0.0.0 SERVER_PORT=8000 \
     DATABASE_URL=sqlite:database.sqlite \
-    QUEUE_CONNECTION=nats CACHE_STORE=nats SESSION_DRIVER=nats SESSION_ENCRYPT=true \
+    QUEUE_CONNECTION=nats CACHE_STORE=nats CACHE_PREFIX=pizza. SESSION_DRIVER=nats SESSION_ENCRYPT=true \
     FEATURE_STORE=nats NATS_OUTBOX=true LOG_CHANNEL=stderr
 EXPOSE 8000
 CMD ["./start.sh"]
