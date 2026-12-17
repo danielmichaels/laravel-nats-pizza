@@ -199,6 +199,15 @@ type Car struct {
 	House   int
 }
 
+// emptyCity is the map with no cars, which is the same on every page.
+var emptyCity = sync.OnceValue(func() templ.Component {
+	var html strings.Builder
+	if err := city(nil).Render(context.Background(), &html); err != nil {
+		panic(err)
+	}
+	return templ.Raw(html.String())
+})
+
 func house(i int) pizza.House { return pizza.Houses[i%len(pizza.Houses)] }
 
 func points(route [][2]float64) string {

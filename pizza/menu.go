@@ -7,6 +7,7 @@ import (
 	crand "crypto/rand"
 	"encoding/hex"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"go.laravel.com/cache"
@@ -30,11 +31,28 @@ var menu = []Pizza{
 	{Slug: "veggie", Name: "Garden veggie", Cents: 1590},
 }
 
-// Menu is the whole menu, kept in the cache.
+var menuCopy struct {
+	sync.Mutex
+	pizzas []Pizza
+	at     time.Time
+}
+
+// Menu is the whole menu, kept in the cache. Each process reads it at most
+// once a second, so a busy store still shows cache reads on the wire
+// without one KV read and JSON decode for every page.
 func Menu(ctx context.Context) ([]Pizza, error) {
-	return cache.Remember(ctx, "menu", 10*time.Minute, func(ctx context.Context) ([]Pizza, error) {
+	menuCopy.Lock()
+	defer menuCopy.Unlock()
+	if menuCopy.pizzas != nil && time.Since(menuCopy.at) < time.Second {
+		return menuCopy.pizzas, nil
+	}
+	pizzas, err := cache.Remember(ctx, "menu", 10*time.Minute, func(ctx context.Context) ([]Pizza, error) {
 		return menu, nil
 	})
+	if err == nil {
+		menuCopy.pizzas, menuCopy.at = pizzas, time.Now()
+	}
+	return pizzas, err
 }
 
 // MenuFor is the menu that the guest sees. The pineapple flag hides the
