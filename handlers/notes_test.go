@@ -48,6 +48,12 @@ func TestWireSamplesRepeatedWorkerChecks(t *testing.T) {
 	if shown(&nats.Msg{Subject: "_INBOX.a.2", Data: []byte(`{"error":{"code":404}}`)}) {
 		t.Error("the reply to a hidden check is shown")
 	}
+	if !shown(get("pizza.=laravel.schedule-interrupt", "_INBOX.b.1")) {
+		t.Error("the scheduler's first check is hidden")
+	}
+	if shown(get("pizza.=laravel.schedule-interrupt", "_INBOX.b.2")) {
+		t.Error("a repeated scheduler check is shown")
+	}
 	if !shown(get("pizza.menu", "_INBOX.a.3")) {
 		t.Error("another cache read is hidden")
 	}

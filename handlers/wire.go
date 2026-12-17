@@ -61,7 +61,8 @@ func (f *wireFeed) repeatsCheck(m *nats.Msg) bool {
 		return true
 	}
 	key := string(m.Data)
-	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") || !strings.Contains(key, ".=laravel.queue") {
+	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") ||
+		!strings.Contains(key, ".=laravel.queue") && !strings.Contains(key, ".=laravel.schedule-interrupt") {
 		return false
 	}
 	if f.checks == nil {
