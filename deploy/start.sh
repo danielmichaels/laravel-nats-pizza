@@ -11,7 +11,7 @@ rm -rf storage/nats database.sqlite database.sqlite-*
 "$APP" migrate --force
 
 "$APP" serve &
-"$APP" queue:work --concurrency=16 &
+"$APP" queue:work --concurrency=16 --sleep=0 &
 "$APP" nats:listen &
 "$APP" schedule:work &
 

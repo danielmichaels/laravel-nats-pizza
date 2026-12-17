@@ -58,3 +58,18 @@ func TestHiddenMessagesLeaveThePollingAllowance(t *testing.T) {
 		t.Error("hidden messages used up the polling allowance")
 	}
 }
+
+func TestQuoteReplyBypassesPollingLimitOnce(t *testing.T) {
+	feed := wireFeed{polled: pollingPerSecond}
+	req := nats.NewMsg(pizza.SubjectQuote)
+	req.Reply = "_INBOX.quote"
+	feed.take(req)
+	reply := nats.NewMsg(req.Reply)
+	reply.Data = []byte(`{"cents":1000}`)
+	if row, ok := feed.take(reply); !ok || row.Kind != "reply" {
+		t.Fatal("missed pricing reply")
+	}
+	if _, ok := feed.take(reply); ok {
+		t.Fatal("inbox remained exempt from sampling")
+	}
+}

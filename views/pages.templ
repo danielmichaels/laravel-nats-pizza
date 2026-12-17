@@ -11,133 +11,6 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
 
-templ BoardPage(b Board, cars []Car) {
-	@AppLayout(Page{Title: "Dispatch", Nav: "dispatch", Stream: "/stream?page=board"}) {
-		<div class="board">
-			@BoardLive(b)
-			<aside class="side">
-				<div class="panel">
-					@Map(cars)
-					<p class="muted small">Click a ticket to open its workflow run.</p>
-				</div>
-			</aside>
-		</div>
-	}
-}
-
-templ BoardLive(b Board) {
-	<div id="board-live" class="board-live">
-		<div class="stats">
-			<div class="stat"><b>{ strconv.Itoa(b.Open) }</b><span>open orders</span></div>
-			<div class="stat"><b>{ strconv.FormatInt(b.Delivered, 10) }</b><span>delivered</span></div>
-			<div class="stat">
-				<b>
-					if b.Delivered > 0 {
-						{ secs(b.Average) }
-					} else {
-						–
-					}
-				</b>
-				<span>avg delivery</span>
-			</div>
-			<div class="stat till">
-				<b>{ money(b.Till.Total()) }</b>
-				<span>taken: { money(b.Till.Pizzas) } pizzas · { money(b.Till.Delivery) } delivery · { money(b.Till.Surcharges) } busy kitchen</span>
-			</div>
-		</div>
-		<div class="lanes">
-			for _, lane := range b.Lanes {
-				<div class="lane">
-					<div class="lane-h"><b>{ lane.Title }</b><span>{ strconv.Itoa(len(lane.Orders)) }</span></div>
-					for _, o := range lane.Orders {
-						@ticket(o)
-					}
-				</div>
-			}
-		</div>
-	</div>
-}
-
-templ ticket(o models.Order) {
-	<a class={ "ticket", templ.KV("late", progress(o) >= 0.8) } href={ orderURL(o.ID) } { navigate()... }>
-		<span class="id"><span>#{ strconv.FormatInt(o.ID, 10) }</span><span>{ secs(o.Age()) }</span></span>
-		<span class="what">
-			@pie(o.Pizza)
-			{ o.PizzaName }
-		</span>
-		<span class="who">
-			switch  {
-				case o.DriverName != "":
-					🛵 { o.DriverName }
-				case o.CookName != "":
-					👩‍🍳 { o.CookName }
-				default:
-					{ "for " + o.GuestName }
-			}
-		</span>
-		<span class="bar"><i style={ fmt.Sprintf("width: %.0f%%", progress(o)*100) }></i></span>
-	</a>
-}
-
-templ Map(cars []Car) {
-	<div id="map">
-		<div class="panel-h"><span>Drivers</span><span>{ strconv.Itoa(len(cars)) } on the road</span></div>
-		<svg class="map" viewBox="0 0 320 200" role="img" aria-label="Delivery map">
-			<g class="blocks">
-				for _, b := range blocks {
-					<rect x={ fmt.Sprint(b[0]) } y={ fmt.Sprint(b[1]) } width={ fmt.Sprint(b[2]) } height={ fmt.Sprint(b[3]) } rx="3"></rect>
-				}
-			</g>
-			<g class="houses">
-				for _, h := range pizza.Houses {
-					<rect x={ fmt.Sprint(h.Lot[0] - 6) } y={ fmt.Sprint(h.Lot[1] - 6) } width="12" height="12" rx="2"></rect>
-				}
-			</g>
-			for _, c := range cars {
-				<polyline class="route" points={ points(pizza.Route(c.House)) }></polyline>
-				<rect class="dest" x={ fmt.Sprint(house(c.House).Lot[0] - 7) } y={ fmt.Sprint(house(c.House).Lot[1] - 7) } width="14" height="14" rx="3"></rect>
-			}
-			<g class="store" transform={ fmt.Sprintf("translate(%g %g)", pizza.Store[0], pizza.Store[1]) }>
-				<circle r="9"></circle>
-				<text y="3.5">J</text>
-			</g>
-			for _, c := range cars {
-				<g id={ fmt.Sprintf("car-%d", c.OrderID) } class="car" style={ fmt.Sprintf("transform: translate(%.1fpx, %.1fpx)", c.X, c.Y) }>
-					<title>#{ strconv.FormatInt(c.OrderID, 10) } { c.Driver }</title>
-					<circle r="7"></circle>
-					<text y="3">{ initial(c.Driver) }</text>
-				</g>
-			}
-		</svg>
-	</div>
-}
-
-templ CustomerPage(menu []pizza.Pizza, orders []models.Order) {
-	@AppLayout(Page{Title: "Order", Nav: "order", Stream: "/stream?page=order", Light: true}) {
-		<div class="store-front">
-			<h1>Hungry, { guest(ctx).Name }?</h1>
-			<p class="muted">Pick a pizza. Then take it through the kitchen and the drive yourself, or let the bots do it.</p>
-			<div class="menu">
-				for _, p := range menu {
-					<form class="item" method="post" action="/order" { stay()... }>
-						@CSRFField(ctx)
-						<input type="hidden" name="pizza" value={ p.Slug }/>
-						<input type="hidden" name="nonce" value={ nonce() }/>
-						@pie(p.Slug)
-						<b>{ p.Name }</b>
-						<span class="muted">from { money(p.Cents) }</span>
-						if p.Pineapple {
-							<span class="flag">Feature flag: pineapple</span>
-						}
-						<button class="btn">Order</button>
-					</form>
-				}
-			</div>
-			@CustomerLive(orders)
-		</div>
-	}
-}
-
 // pie draws the pizza with its own toppings.
 templ pie(slug string) {
 	<svg class="pie" viewBox="0 0 48 48" aria-hidden="true">
@@ -218,123 +91,15 @@ templ pie(slug string) {
 	</svg>
 }
 
-templ CustomerLive(orders []models.Order) {
-	<div id="customer-live">
-		if len(orders) > 0 {
-			<h2>Your orders</h2>
-		}
-		for _, o := range orders {
-			<div class="tracker">
-				<div class="tracker-h">
-					<b>#{ strconv.FormatInt(o.ID, 10) } { o.PizzaName }</b>
-					<span class="muted">{ money(o.Cents) } · <a href={ orderURL(o.ID) } { navigate()... }>workflow run</a></span>
-				</div>
-				<p class="muted small price">{ priceParts(o) }</p>
-				<div class="steps">
-					for i := range trackerSteps {
-						<div class={ stepClass(o, i) }></div>
-					}
-				</div>
-				<div class="steps labels">
-					for i, s := range trackerSteps {
-						<span class={ stepClass(o, i) }>{ s.Label }</span>
-					}
-				</div>
-				if o.ReceiptAt != nil {
-					<p class="muted small">🧾 Receipt printed by a queued job at { o.ReceiptAt.Format("15:04:05") }.</p>
-				}
-				if rateable(o) {
-					<form class="rate" method="post" action={ postURL("/orders/%d/rating", o.ID) } { stay()... }>
-						@CSRFField(ctx)
-						<span>Rate it:</span>
-						for n := 1; n <= 5; n++ {
-							<button class="btn ghost" name="rating" value={ strconv.Itoa(n) }>{ strconv.Itoa(n) }★</button>
-						}
-					</form>
-				} else if o.Rating > 0 {
-					<p class="small">You rated it { stars(o.Rating) }</p>
-				}
-			</div>
-		}
-	</div>
-}
-
-templ KitchenPage(orders []models.Order) {
-	@AppLayout(Page{Title: "Kitchen", Nav: "kitchen", Stream: "/stream?page=kitchen", Light: true}) {
-		<div class="store-front">
-			<h1>Kitchen</h1>
-			<p class="muted">Accept a ticket to bake it. A bot cook takes any ticket that waits 30 seconds.</p>
-			@KitchenLive(orders)
-		</div>
-	}
-}
-
-templ KitchenLive(orders []models.Order) {
-	<div id="kitchen-live" class="tickets">
-		if len(orders) == 0 {
-			<p class="muted">No tickets. Order a pizza, or wait for rush hour.</p>
-		}
-		for _, o := range orders {
-			<div class={ "kticket", templ.KV("mine", o.GuestID == guest(ctx).ID) }>
-				<div class="h"><span>#{ strconv.FormatInt(o.ID, 10) }</span><span>{ secs(o.Age()) }</span></div>
-				<b class="name">
-					@pie(o.Pizza)
-					{ o.PizzaName }
-				</b>
-				<span class="muted small">{ "for " + o.GuestName }</span>
-				if o.Status == models.Waiting {
-					<form method="post" action={ postURL("/kitchen/%d", o.ID) } { stay()... }>
-						@CSRFField(ctx)
-						<button class="btn">Accept</button>
-					</form>
-				} else {
-					<span class="small">🔥 In the oven with { o.CookName }</span>
-				}
-			</div>
-		}
-	</div>
-}
-
-templ DrivePage(orders []models.Order) {
-	@AppLayout(Page{Title: "Drive", Nav: "drive", Stream: "/stream?page=drive", Light: true}) {
-		<div class="store-front">
-			<h1>Drive</h1>
-			<p class="muted">Take a ready pizza to its house. A bot driver takes any pizza that waits 30 seconds.</p>
-			@DriveLive(orders)
-		</div>
-	}
-}
-
-templ DriveLive(orders []models.Order) {
-	<div id="drive-live" class="tickets">
-		if len(orders) == 0 {
-			<p class="muted">Nothing to deliver yet.</p>
-		}
-		for _, o := range orders {
-			<div class={ "kticket", templ.KV("mine", o.GuestID == guest(ctx).ID) }>
-				<div class="h"><span>#{ strconv.FormatInt(o.ID, 10) }</span><span>house { strconv.FormatInt(o.House+1, 10) }</span></div>
-				<b>{ o.PizzaName }</b>
-				<span class="fee">{ money(o.DeliveryCents) } delivery fee</span>
-				<span class="muted small">{ "for " + o.GuestName }</span>
-				if o.Status == models.Ready {
-					<form method="post" action={ postURL("/drive/%d", o.ID) } { stay()... }>
-						@CSRFField(ctx)
-						<button class="btn alt">Take it</button>
-					</form>
-				} else {
-					<span class="small">🛵 { o.DriverName } is on the way</span>
-				}
-			</div>
-		}
-	</div>
-}
-
 templ OrderPage(o models.Order, run workflow.RunInfo, found bool) {
-	@AppLayout(Page{Title: fmt.Sprintf("Order %d", o.ID), Nav: "dispatch", Stream: fmt.Sprintf("/stream?page=run&order=%d", o.ID)}) {
+	@AppLayout(Page{Title: fmt.Sprintf("Order %d", o.ID), Stream: fmt.Sprintf("/stream?page=run&order=%d", o.ID)}) {
 		<div class="detail">
-			<p><a href="/" { navigate()... }>← Dispatch</a></p>
-			<h1>Order #{ strconv.FormatInt(o.ID, 10) } · { o.PizzaName } · { money(o.Cents) }</h1>
-			<p class="muted">{ priceParts(o) }</p>
+			<p><a href="/" { navigate()... }>← Back to the store</a></p>
+			<h1 class="dish-title">
+				@pie(o.Pizza)
+				#{ strconv.FormatInt(o.ID, 10) } { o.PizzaName }, { money(o.Cents) }
+			</h1>
+			<p class="soft">{ priceParts(o) }</p>
 			@RunLive(o, run, found)
 		</div>
 	}
@@ -343,9 +108,9 @@ templ OrderPage(o models.Order, run workflow.RunInfo, found bool) {
 templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
 	<div id="run-live">
 		if !found {
-			<p class="muted">The workflow run is starting.</p>
+			<p class="soft">The workflow run is starting.</p>
 		} else {
-			<p class="mono muted">workflow { run.Workflow } · run { string(run.ID) } · { string(run.Status) }</p>
+			<p class="mono soft">workflow { run.Workflow } · run { string(run.ID) } · { string(run.Status) }</p>
 			<p>{ "For " + o.GuestName }. Each sleep and wait below is a delayed job on the NATS queue, and each wait ends when someone in the store resumes it, or a bot does when it times out.</p>
 			<table class="steps-table">
 				<thead><tr><th>Kind</th><th>Name</th><th>Status</th><th>Took</th></tr></thead>
@@ -379,7 +144,6 @@ templ StatsPage(b Board) {
 	@AppLayout(Page{Title: "Stats", Nav: "stats", Stream: "/stream?page=stats"}) {
 		<div class="detail">
 			<h1>Stats</h1>
-			<p class="muted">Each open page keeps a key in the NATS KV bucket <code>PIZZA_PRESENCE</code> while it is connected, and refreshes it every 5 seconds. This page watches the bucket, so a page shows up the moment it opens and leaves the moment it closes.</p>
 			@StatsLive(b, nil)
 		</div>
 	}
@@ -387,43 +151,36 @@ templ StatsPage(b Board) {
 
 templ StatsLive(b Board, online []pizza.Presence) {
 	<div id="stats-live">
-		<div class="stats">
-			<div class="stat"><b>{ strconv.Itoa(b.Open) }</b><span>open orders</span></div>
-			<div class="stat"><b>{ strconv.FormatInt(b.Delivered, 10) }</b><span>delivered</span></div>
-			<div class="stat">
-				<b>
-					if b.Delivered > 0 {
-						{ secs(b.Average) }
-					} else {
-						–
-					}
-				</b>
-				<span>avg delivery</span>
-			</div>
-			<div class="stat till"><b>{ money(b.Till.Total()) }</b><span>taken today</span></div>
-		</div>
+		<h2>Today</h2>
+		<dl class="figures">
+			@figure("Open orders", strconv.Itoa(b.Open))
+			@figure("Delivered", strconv.FormatInt(b.Delivered, 10))
+			@figure("Average time", average(b))
+			@figure("Taken", money(b.Till.Total()))
+		</dl>
+		<p class="soft">{ money(b.Till.Pizzas) } pizzas, { money(b.Till.Delivery) } delivery, { money(b.Till.Surcharges) } busy kitchen. Durable subscriptions replay the day's events into these counters.</p>
+		<h2>On the line</h2>
+		<dl class="figures">
+			for _, lane := range b.Lanes {
+				@figure(lane.Title, strconv.Itoa(len(lane.Orders)))
+			}
+		</dl>
 		<h2>
-			if online == nil {
-				Online now
-			} else {
-				Online now · { strconv.Itoa(len(online)) }
-				if len(online) == 1 {
-					page
-				} else {
-					pages
-				}
+			Online now
+			if online != nil {
+				<span>{ strconv.Itoa(len(online)) }</span>
 			}
 		</h2>
+		<p class="soft">Each open page refreshes its own key in the NATS KV bucket <code>PIZZA_PRESENCE</code>, and this list watches the bucket.</p>
 		if online == nil {
-			<p class="muted">Checking who is online…</p>
+			<p class="soft">Checking who is online…</p>
 		} else {
-			<table class="steps-table online">
+			<table class="online">
 				<thead><tr><th>Who</th><th>Page</th><th>Device</th><th>Connected</th></tr></thead>
 				<tbody>
 					for _, p := range online {
 						<tr>
 							<td>
-								<span class="dot-on"></span>
 								{ p.Name }
 								if p.GuestID == guest(ctx).ID {
 									<span class="you-badge">you</span>
@@ -431,11 +188,15 @@ templ StatsLive(b Board, online []pizza.Presence) {
 							</td>
 							<td>{ pageName(p.Page) }</td>
 							<td>{ p.Device }</td>
-							<td class="mono">{ secs(time.Since(p.Since)) }</td>
+							<td>{ secs(time.Since(p.Since)) }</td>
 						</tr>
 					}
 				</tbody>
 			</table>
 		}
 	</div>
+}
+
+templ figure(label, value string) {
+	<div><dt>{ label }</dt><dd>{ value }</dd></div>
 }

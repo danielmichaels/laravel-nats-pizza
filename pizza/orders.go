@@ -119,7 +119,7 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 		if err := event.Dispatch(ctx, OrderChanged{OrderID: order.ID, Status: order.Status}); err != nil {
 			return err
 		}
-		id, err := workflow.Start(ctx, Deliver{OrderID: order.ID})
+		id, err := workflow.ClaimToken(KitchenToken(order.ID)).Start(ctx, Deliver{OrderID: order.ID})
 		if err != nil {
 			return err
 		}
@@ -197,12 +197,17 @@ func RatingToken(id int64) workflow.Token[int64] {
 // Claim gives the token's run the value, once. The cache lock stops two
 // cooks or two drivers who click at the same time.
 func Claim[T any](ctx context.Context, token workflow.Token[T], value T) (bool, error) {
-	got, err := cache.Lock("claim:"+string(token), 10*time.Minute).Acquire(ctx)
+	lock := cache.Lock("claim:"+string(token), 10*time.Minute)
+	got, err := lock.Acquire(ctx)
 	if err != nil || !got {
 		return false, err
 	}
 	resumed, err := workflow.Resume(ctx, token, value)
-	return resumed == workflow.ResumeDelivered, err
+	if err != nil || resumed != workflow.ResumeDelivered {
+		_, releaseErr := lock.Release(ctx)
+		return false, errors.Join(err, releaseErr)
+	}
+	return true, nil
 }
 
 func setStatus(ctx context.Context, id int64, status string, values db.Values) error {

@@ -21,9 +21,10 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Half the guests can't see the Hawaiian | Feature flag on JetStream KV |
 | Order limits per guest and per IP address | Rate limits on JetStream KV |
 | Rush hour and the nightly reset | Scheduler with a single runner |
+| Who is online, on the Stats page | A KV bucket with a TTL, and a watcher |
 | The audit log | Queue group subscription with set concurrency |
 
-The pages update over Server-Sent Events with [Datastar](https://data-star.dev). The NATS wire hides session data, KV keys, and system subjects, and shows payloads only for `pizza.*` subjects and quote replies.
+The pages update over Server-Sent Events with [Datastar](https://data-star.dev). The NATS wire shares one wildcard subscription across open pages. It shows store activity, including pricing requests and replies, alongside samples of infrastructure traffic such as cache and session operations. The counter includes messages skipped from the display. The wire redacts private identifiers, but this demo should only run on its own NATS account.
 
 ## Run it locally
 

@@ -12,7 +12,7 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
-	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -121,10 +121,7 @@ func nonce() string {
 
 // pageName is what a stream's page is called in the nav.
 func pageName(page string) string {
-	switch page {
-	case "board":
-		return "Dispatch"
-	case "run":
+	if page == "run" {
 		return "Order run"
 	}
 	if page == "" {
@@ -148,19 +145,41 @@ func postURL(format string, id int64) templ.SafeURL {
 	return templ.SafeURL(fmt.Sprintf(format, id))
 }
 
-// Lane is one column of the dispatch board.
+// Lane is one column of open orders.
 type Lane struct {
 	Title  string
+	Empty  string
 	Orders []models.Order
 }
 
-// Board is what the dispatch board shows.
+// Board is what the store page and the stats show. Recent are the latest
+// deliveries, newest first.
 type Board struct {
 	Open      int
 	Delivered int64
 	Average   time.Duration
 	Till      pizza.Till
 	Lanes     []Lane
+	Recent    []models.Order
+}
+
+const deliveredShown = 3
+
+func delivered(recent []models.Order, g *pizza.Guest) []models.Order {
+	var shown []models.Order
+	for i, o := range recent {
+		if i < deliveredShown || o.GuestID == g.ID && rateable(o) {
+			shown = append(shown, o)
+		}
+	}
+	return shown
+}
+
+func average(b Board) string {
+	if b.Delivered == 0 {
+		return "–"
+	}
+	return secs(b.Average)
 }
 
 // priceParts is the order's price, item by item.
@@ -182,28 +201,6 @@ type Car struct {
 
 func house(i int) pizza.House { return pizza.Houses[i%len(pizza.Houses)] }
 
-// blocks are the city blocks between the streets, as x, y, width, height.
-var blocks = func() [][4]float64 {
-	edges := func(streets []float64, size float64) [][2]float64 {
-		var out [][2]float64
-		from := 0.0
-		for _, s := range append(slices.Clone(streets), size+5) {
-			if to := s - 5; to > from {
-				out = append(out, [2]float64{from, to})
-			}
-			from = s + 5
-		}
-		return out
-	}
-	var out [][4]float64
-	for _, x := range edges(pizza.StreetsX, 320) {
-		for _, y := range edges(pizza.StreetsY, 200) {
-			out = append(out, [4]float64{x[0], y[0], x[1] - x[0], y[1] - y[0]})
-		}
-	}
-	return out
-}()
-
 func points(route [][2]float64) string {
 	var s []string
 	for _, p := range route {
@@ -212,60 +209,26 @@ func points(route [][2]float64) string {
 	return strings.Join(s, " ")
 }
 
-func initial(name string) string {
-	for _, r := range name {
-		return string(r)
-	}
-	return "?"
+var limits = map[string]time.Duration{
+	models.Waiting: pizza.BotAfter, models.Baking: pizza.BakeFor,
+	models.Ready: pizza.BotAfter, models.Delivering: pizza.DriveFor,
 }
+
+func deadline(o models.Order) time.Time { return o.UpdatedAt.Add(limits[o.Status]) }
+
+func millis(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
 
 // progress is how far the order is through its current status, from 0 to
 // 1. A wait reaches 1 when a bot takes over.
 func progress(o models.Order) float64 {
-	limit := map[string]time.Duration{
-		models.Waiting: pizza.BotAfter, models.Baking: pizza.BakeFor,
-		models.Ready: pizza.BotAfter, models.Delivering: pizza.DriveFor,
-	}[o.Status]
+	limit := limits[o.Status]
 	if limit == 0 {
 		return 0
 	}
 	return min(float64(o.Age())/float64(limit), 1)
 }
 
-// trackerSteps are the steps of the customer's order tracker.
-var trackerSteps = []struct{ Status, Label string }{
-	{models.Waiting, "Placed"},
-	{models.Baking, "Baking"},
-	{models.Ready, "Ready"},
-	{models.Delivering, "On the way"},
-	{models.Delivered, "Delivered"},
-}
-
-func stepClass(order models.Order, i int) string {
-	now := 0
-	for n, s := range trackerSteps {
-		if s.Status == order.Status {
-			now = n
-		}
-	}
-	switch {
-	case i < now || order.Status == models.Delivered:
-		return "done"
-	case i == now:
-		return "on"
-	}
-	return ""
-}
-
 // rateable reports whether the guest can still rate the delivered order.
 func rateable(o models.Order) bool {
 	return o.Status == models.Delivered && o.Rating == 0 && o.DeliveredAt != nil && time.Since(*o.DeliveredAt) < pizza.RateWithin
-}
-
-func stars(n int64) string {
-	s := ""
-	for range n {
-		s += "★"
-	}
-	return s
 }

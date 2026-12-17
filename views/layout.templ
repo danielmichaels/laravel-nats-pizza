@@ -3,14 +3,16 @@ package views
 import "strconv"
 
 // Page describes the frame around a page. Stream is the URL of the page's
-// SSE stream, which patches its live parts and the NATS wire. Light pages
-// use the storefront colours.
+// SSE stream, which patches its live parts and the NATS wire. Totals are the
+// store's numbers in the header.
 type Page struct {
 	Title  string
 	Nav    string
 	Stream string
-	Light  bool
+	Totals *Board
 }
+
+const restoreView = `(() => { const r = document.documentElement; try { const t = localStorage.getItem('pizza-theme'); if (t === 'light' || t === 'dark') r.dataset.theme = t; const d = (localStorage.getItem('pizza-dock') || '').split(' '); r.toggleAttribute('data-wire', d.includes('wire')); r.toggleAttribute('data-map', d.includes('map')) } catch {} })()`
 
 templ document(p Page) {
 	<!DOCTYPE html>
@@ -20,8 +22,11 @@ templ document(p Page) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			@title(p)
 			<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>"/>
+			@templ.Raw("<script>" + restoreView + "</script>")
+			<link rel="preload" href="/vendor/gabarito-latin.woff2" as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ Asset(ctx, "/app.css") }/>
 			<script type="module" src={ Asset(ctx, "/vendor/datastar-1.0.5.js") }></script>
+			<script defer src={ Asset(ctx, "/app.js") }></script>
 		</head>
 		<body>
 			{ children... }
@@ -44,22 +49,23 @@ templ AppLayout(p Page) {
 			@pageMain(p) {
 				{ children... }
 			}
-			@wire(p)
+			@dock()
 		}
 	}
 }
 
 templ nav(p Page) {
 	<header id="nav" class="nav">
-		<a class="brand" href="/" { navigate()... }><span class="logo">●</span> JetStream Pizza</a>
+		<a class="brand" href="/" { navigate()... }>JetStream Pizza</a>
 		<nav class="tabs">
-			@tab(p, "dispatch", "/", "Dispatch")
-			@tab(p, "order", "/order", "Order")
-			@tab(p, "kitchen", "/kitchen", "Kitchen")
-			@tab(p, "drive", "/drive", "Drive")
+			@tab(p, "store", "/", "Store")
 			@tab(p, "stats", "/stats", "Stats")
 		</nav>
-		<span class="you">You are <b>{ guest(ctx).Name }</b></span>
+		<span class="soft">You are { guest(ctx).Name }</span>
+		if p.Totals != nil {
+			@Totals(*p.Totals)
+		}
+		<button type="button" class="text theme"><span class="to-dark">Dark mode</span><span class="to-light">Light mode</span></button>
 	</header>
 }
 
@@ -78,12 +84,12 @@ templ tab(p Page, name, href, label string) {
 }
 
 templ pageMain(p Page) {
-	<main id="page" class={ templ.KV("light", p.Light) }>
+	<main id="page">
 		if p.Stream != "" {
 			<div id="stream" hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup'})" }></div>
 		}
 		if s := status(ctx); s != "" {
-			<div class="flash" role="status">{ s }</div>
+			<div id={ "flash-" + nonce() } class="flash" role="status">{ s }</div>
 		}
 		{ children... }
 	</main>
@@ -93,101 +99,74 @@ templ pageMain(p Page) {
 // and trimming old ones while the wire is paused.
 const pauseWire = `$paused = !$paused; document.getElementById('wire-held')?.remove(); if ($paused) { const held = document.getElementById('wire-rows').cloneNode(true); held.id = 'wire-held'; held.querySelectorAll('[id]').forEach((row) => row.removeAttribute('id')); document.getElementById('wire-rows').after(held) }`
 
-// wireDetailJS opens a wire row's message in the side panel, with its
-// payload pretty printed when it is JSON.
-const wireDetailJS = `
-(() => {
-	const panel = document.getElementById('wire-detail')
-	const q = (s) => panel.querySelector(s)
-	const open = (row) => {
-		document.querySelectorAll('.wire .row.sel').forEach((r) => r.classList.remove('sel'))
-		row.classList.add('sel')
-		const kind = row.querySelector('.kind')
-		q('.wd-kind').textContent = kind.textContent
-		q('.wd-kind').className = 'wd-kind ' + kind.className
-		q('.wd-time').textContent = row.querySelector('.tm').textContent
-		q('.wd-subject').textContent = row.querySelector('.sj').textContent
-		const headers = row.dataset.headers || ''
-		q('.wd-headers').textContent = headers
-		q('.wd-headers-wrap').hidden = headers === ''
-		let payload = row.dataset.payload || ''
-		try { payload = JSON.stringify(JSON.parse(payload), null, 2) } catch {}
-		q('.wd-payload').textContent = payload || '(empty)'
-		panel.hidden = false
-	}
-	const close = () => {
-		panel.hidden = true
-		document.querySelectorAll('.wire .row.sel').forEach((r) => r.classList.remove('sel'))
-	}
-	document.addEventListener('click', (e) => {
-		if (e.target.closest('.wd-close')) return close()
-		const row = e.target.closest('.wire .row')
-		if (row) open(row)
-	})
-	// A page tells the server when its stream ends: on navigation, when a
-	// new stream replaces it, and when the tab closes.
-	let conn = null
-	const leave = (id) => {
-		if (!id) return
-		const body = new URLSearchParams({ conn: id })
-		const token = document.querySelector('#conn input[name=_token]')
-		if (token) body.set('_token', token.value)
-		navigator.sendBeacon('/presence/leave', body)
-	}
-	new MutationObserver(() => {
-		const id = document.getElementById('conn')?.dataset.conn
-		if (id && id !== conn) { leave(conn); conn = id }
-	}).observe(document.getElementById('wire'), { subtree: true, childList: true, attributes: true, attributeFilter: ['data-conn'] })
-	addEventListener('pagehide', () => leave(conn))
-	document.addEventListener('keydown', (e) => {
-		if (e.key === 'Escape' && !panel.hidden) return close()
-		const row = e.target.closest && e.target.closest('.wire .row')
-		if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(row) }
-	})
-})()
-`
+var wireKinds = []struct{ Value, Label string }{
+	{"all", "All messages"}, {"store", "Store only"}, {"durable", "Durable"}, {"core", "Core"},
+	{"request", "Request and reply"}, {"queue", "Queue"}, {"kv", "KV"}, {"jetstream", "JetStream"},
+}
 
-var wireKinds = []string{"all", "durable", "core", "request", "queue", "kv", "jetstream"}
-
-templ wire(p Page) {
+templ dock() {
 	<section
 		id="wire"
 		class="wire"
+		aria-label="NATS wire and map"
 		data-signals:filter="'all'"
 		data-signals:paused="false"
 		data-attr:data-filter="$filter"
 		data-attr:data-paused="$paused"
 		data-on:popstate__window="@get(location.href)"
 	>
-		<div class="wire-h">
-			<b>NATS wire</b>
-			<span id="wire-status" class="wire-status">connecting…</span>
-			<div class="filters">
-				for _, k := range wireKinds {
-					<button type="button" data-on:click={ "$filter = '" + k + "'" } aria-pressed={ strconv.FormatBool(k == "all") } data-attr:aria-pressed={ "$filter == '" + k + "'" }>{ k }</button>
-				}
+		<div class="dockbar">
+			<button type="button" class="peek" data-dock="wire" aria-expanded="false" aria-controls="wire-pull">
+				<b>NATS wire</b>
+				<span id="wire-status" class="wire-status soft">connecting…</span>
+				<span id="wire-rate" class="soft"></span>
+				<span id="wire-peek" class="mono soft"></span>
+				@chevron()
+			</button>
+			<button type="button" class="peek" data-dock="map" aria-expanded="false" aria-controls="map-pull">
+				<b>Map</b>
+				@driving(0)
+				@chevron()
+			</button>
+		</div>
+		<div class="open">
+			<div id="wire-pull" class="pull">
+				<div class="filters">
+					<select aria-label="Message kind" data-bind:filter>
+						for _, k := range wireKinds {
+							<option value={ k.Value }>{ k.Label }</option>
+						}
+					</select>
+					<button type="button" class="text" data-on:click={ pauseWire } data-text="$paused ? 'Resume' : 'Pause'">Pause</button>
+				</div>
+				<div id="wire-rows" class="wire-rows"></div>
 			</div>
-			<span id="wire-rate" class="muted"></span>
-			<button type="button" class="pause" data-on:click={ pauseWire } data-text="$paused ? 'Resume' : 'Pause'">Pause</button>
+			<div id="map-pull" class="map-pull">
+				@city(nil)
+			</div>
 		</div>
 		<span id="conn" hidden></span>
-		<div id="wire-rows" class="wire-rows"></div>
-		<aside id="wire-detail" class="wire-detail" hidden aria-label="NATS message">
-			<div class="wd-h">
-				<span class="wd-kind kind"></span>
-				<span class="wd-time muted"></span>
-				<button type="button" class="wd-close" aria-label="Close">✕</button>
-			</div>
-			<p class="wd-subject"></p>
-			<div class="wd-headers-wrap">
-				<h4>Headers</h4>
-				<pre class="wd-headers"></pre>
-			</div>
-			<h4>Payload</h4>
-			<pre class="wd-payload"></pre>
-		</aside>
-		@templ.Raw("<script>" + wireDetailJS + "</script>")
 	</section>
+	<aside id="wire-detail" class="wire-detail" hidden aria-label="NATS message">
+		<div class="wd-h">
+			<span class="wd-kind soft"></span>
+			<button type="button" class="text wd-close">Close</button>
+		</div>
+		<p class="wd-subject mono"></p>
+		<p class="wd-note"></p>
+		<div class="wd-headers-wrap">
+			<h3>Headers</h3>
+			<pre class="wd-headers"></pre>
+		</div>
+		<div>
+			<h3>Payload</h3>
+			<pre class="wd-payload"></pre>
+		</div>
+	</aside>
+}
+
+templ chevron() {
+	<svg class="chevron" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 10l5-5 5 5"></path></svg>
 }
 
 // WireMsg is one NATS message as the wire shows it.
@@ -198,21 +177,26 @@ type WireMsg struct {
 	Subject string
 	Payload string
 	Headers string
+	Note    string
+	Store   bool
 }
 
 templ WireRow(m WireMsg) {
 	<div
 		id={ "w-" + strconv.FormatInt(m.ID, 10) }
-		class={ "row", "k-" + m.Kind }
+		class={ "row", "k-" + m.Kind, templ.KV("store", m.Store) }
 		role="button"
 		tabindex="0"
 		data-payload={ m.Payload }
 		if m.Headers != "" {
 			data-headers={ m.Headers }
 		}
+		if m.Note != "" {
+			data-note={ m.Note }
+		}
 	>
 		<span class="tm">{ m.Time }</span>
-		<span class={ "kind", m.Kind }>{ m.Kind }</span>
+		<span class="kind">{ m.Kind }</span>
 		<span class="sj">{ m.Subject }</span>
 		<span class="pl">{ m.Payload }</span>
 	</div>
@@ -228,22 +212,22 @@ templ StreamConn(conn string) {
 
 templ WireStatus(live bool) {
 	if live {
-		<span id="wire-status" class="wire-status on">live</span>
+		<span id="wire-status" class="wire-status on soft">live</span>
 	} else {
-		<span id="wire-status" class="wire-status">connecting…</span>
+		<span id="wire-status" class="wire-status soft">connecting…</span>
 	}
 }
 
 templ WireRate(perSecond int) {
-	<span id="wire-rate" class="muted">{ strconv.Itoa(perSecond) }/s</span>
+	<span id="wire-rate" class="soft">{ strconv.Itoa(perSecond) }/s</span>
 }
 
 templ ErrorPage(status int, message string) {
 	@AppLayout(Page{Title: strconv.Itoa(status)}) {
-		<div class="card center">
+		<div class="detail">
 			<h1>{ strconv.Itoa(status) }</h1>
 			<p>{ message }</p>
-			<p><a href="/" { navigate()... }>Back to dispatch</a></p>
+			<p><a href="/" { navigate()... }>Back to the store</a></p>
 		</div>
 	}
 }

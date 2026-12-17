@@ -1,0 +1,189 @@
+package views
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+)
+
+templ LinePage(menu []pizza.Pizza, b Board) {
+	@AppLayout(Page{Title: "Store", Nav: "store", Stream: "/stream?page=store", Totals: &b}) {
+		<h1 class="sr-only">The store</h1>
+		<p class="hint">Order a pizza, then cook it and drive it yourself, or let the bots do it.</p>
+		<div class="line">
+			<section aria-labelledby="col-menu">
+				<h2 class="col" id="col-menu">Menu</h2>
+				for _, p := range menu {
+					<form method="post" action="/order" { stay()... }>
+						@CSRFField(ctx)
+						<input type="hidden" name="pizza" value={ p.Slug }/>
+						<input type="hidden" name="nonce" value={ nonce() }/>
+						<button class="dish">
+							@pie(p.Slug)
+							<span>
+								{ p.Name }
+								if p.Pineapple {
+									<small>Feature flag</small>
+								}
+							</span>
+							<b>{ money(p.Cents) }</b>
+						</button>
+					</form>
+				}
+			</section>
+			@LineLive(b)
+		</div>
+	}
+}
+
+templ LineLive(b Board) {
+	<div id="line-live" class="line-live" data-now={ strconv.FormatInt(time.Now().UnixMilli(), 10) }>
+		for _, lane := range b.Lanes {
+			<section>
+				<h2 class="col">{ lane.Title }<span>{ strconv.Itoa(len(lane.Orders)) }</span></h2>
+				if len(lane.Orders) == 0 {
+					<p class="none">{ lane.Empty }</p>
+				}
+				for _, o := range lane.Orders {
+					@lineOrder(o)
+				}
+			</section>
+		}
+		<section>
+			<h2 class="col">Delivered</h2>
+			if len(b.Recent) == 0 {
+				<p class="none">No deliveries yet.</p>
+			}
+			for _, o := range delivered(b.Recent, guest(ctx)) {
+				@lineOrder(o)
+			}
+		</section>
+	</div>
+}
+
+templ lineOrder(o models.Order) {
+	<article id={ fmt.Sprintf("order-%d", o.ID) } class="za">
+		<a class="hd" href={ orderURL(o.ID) } { navigate()... }>
+			@pie(o.Pizza)
+			<span>
+				<b>{ o.PizzaName }</b>
+				<span class="soft">
+					if o.GuestID == guest(ctx).ID {
+						Yours, 
+					}
+					@orderNote(o)
+				</span>
+			</span>
+		</a>
+		if o.Status != models.Delivered {
+			<div class="bar"><i data-since={ millis(o.UpdatedAt) } data-until={ millis(deadline(o)) } style={ fmt.Sprintf("width: %.0f%%", progress(o)*100) }></i></div>
+		}
+		switch  {
+			case o.Status == models.Waiting:
+				@claim(postURL("/kitchen/%d", o.ID), "Accept", o)
+			case o.Status == models.Ready:
+				@claim(postURL("/drive/%d", o.ID), "Take it", o)
+			case o.GuestID == guest(ctx).ID && rateable(o):
+				<form class="rate" method="post" action={ postURL("/orders/%d/rating", o.ID) } { stay()... }>
+					@CSRFField(ctx)
+					<span>Rate it</span>
+					for n := 1; n <= 5; n++ {
+						<button name="rating" value={ strconv.Itoa(n) } aria-label={ fmt.Sprintf("%d of 5", n) }>{ strconv.Itoa(n) }</button>
+					}
+				</form>
+			case o.GuestID == guest(ctx).ID && o.Rating > 0:
+				<p class="small">You rated it { strconv.FormatInt(o.Rating, 10) } out of 5.</p>
+		}
+	</article>
+}
+
+templ claim(action templ.SafeURL, label string, o models.Order) {
+	<form method="post" action={ action } { stay()... }>
+		@CSRFField(ctx)
+		<button class="btn" aria-label={ fmt.Sprintf("%s, %s, order %d", label, o.PizzaName, o.ID) }>{ label }</button>
+	</form>
+}
+
+templ orderNote(o models.Order) {
+	switch o.Status {
+		case models.Waiting:
+			bot in 
+			@countdown(o)
+		case models.Baking:
+			@countdown(o)
+			left
+		case models.Delivered:
+			if o.DeliveredAt != nil {
+				in { secs(o.DeliveredAt.Sub(o.CreatedAt)) }
+			}
+		default:
+			to house { strconv.FormatInt(o.House+1, 10) }
+	}
+}
+
+templ countdown(o models.Order) {
+	<span data-until={ millis(deadline(o)) }>{ secs(max(time.Until(deadline(o)), 0) + 999*time.Millisecond) }</span>
+}
+
+templ Totals(b Board) {
+	<span id="totals" class="totals">
+		<span><b>{ strconv.Itoa(b.Open) }</b> open</span>
+		<span><b>{ strconv.FormatInt(b.Delivered, 10) }</b> delivered</span>
+		<span><b>{ average(b) }</b> average</span>
+		<span><b>{ money(b.Till.Total()) }</b> taken</span>
+	</span>
+}
+
+templ StoreLive(b Board) {
+	@Totals(b)
+	@LineLive(b)
+}
+
+templ Map(cars []Car) {
+	@driving(len(cars))
+	@city(cars)
+}
+
+templ driving(n int) {
+	<span id="driving" class="soft">{ strconv.Itoa(n) } driving</span>
+}
+
+templ city(cars []Car) {
+	<div id="map" class="city">
+		<svg class="town" viewBox="0 0 320 200" role="img" aria-label="Delivery map">
+			for _, x := range pizza.StreetsX {
+				<path class="street" d={ fmt.Sprintf("M%g -300V500", x) }></path>
+			}
+			for _, y := range pizza.StreetsY {
+				<path class="street" d={ fmt.Sprintf("M-900 %gH1220", y) }></path>
+			}
+			for i, h := range pizza.Houses {
+				<rect class="lot" x={ fmt.Sprint(h.Lot[0] - 7) } y={ fmt.Sprint(h.Lot[1] - 7) } width="14" height="14" rx="2"></rect>
+				<text x={ fmt.Sprint(h.Lot[0]) } y={ fmt.Sprint(h.Lot[1] + 2.2) }>{ strconv.Itoa(i + 1) }</text>
+			}
+			for _, c := range cars {
+				<polyline class="way" points={ points(pizza.Route(c.House)) }></polyline>
+				<rect class="dest" x={ fmt.Sprint(house(c.House).Lot[0] - 8) } y={ fmt.Sprint(house(c.House).Lot[1] - 8) } width="16" height="16" rx="3"></rect>
+			}
+			<g class="store" transform={ fmt.Sprintf("translate(%g %g)", pizza.Store[0], pizza.Store[1]) }>
+				<rect x="-14" y="-9" width="28" height="18" rx="3"></rect>
+				<text y="2.4">Pizza</text>
+			</g>
+			for _, c := range cars {
+				<g id={ fmt.Sprintf("car-%d", c.OrderID) } class="car" style={ fmt.Sprintf("transform: translate(%.1fpx, %.1fpx)", c.X, c.Y) }>
+					<title>{ c.Driver }, order { strconv.FormatInt(c.OrderID, 10) }</title>
+					<circle class="ring" r="8"></circle>
+					<g class="scooter" transform="scale(.62)">
+						<circle cx="-5" cy="4" r="2.4"></circle>
+						<circle cx="6" cy="4" r="2.4"></circle>
+						<path d="M-7 2h9l3-7h2"></path>
+						<rect x="-9" y="-6" width="8" height="7" rx="1"></rect>
+					</g>
+				</g>
+			}
+		</svg>
+	</div>
+}
