@@ -16,10 +16,24 @@ import (
 // payloadMax is the most of a payload that the wire sends to the browser.
 const payloadMax = 2048
 
-type wireFeed struct{ polled int }
+type wireFeed struct {
+	polled int
+	// Only the actual replies to observed quote requests bypass sampling.
+	quotes map[string]time.Time
+}
 
 func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
-	store := isStore(m.Subject)
+	if m.Subject == pizza.SubjectQuote && strings.HasPrefix(m.Reply, "_INBOX.") {
+		if f.quotes == nil {
+			f.quotes = make(map[string]time.Time)
+		}
+		f.quotes[m.Reply] = time.Now()
+	}
+	_, quoted := f.quotes[m.Subject]
+	if quoted {
+		delete(f.quotes, m.Subject)
+	}
+	store := quoted || isStore(m.Subject)
 	if !store && f.polled >= pollingPerSecond {
 		return views.WireMsg{}, false
 	}
@@ -30,7 +44,14 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	return row, ok
 }
 
-func (f *wireFeed) reset() { f.polled = 0 }
+func (f *wireFeed) reset() {
+	f.polled = 0
+	for reply, start := range f.quotes {
+		if time.Since(start) > 5*time.Second {
+			delete(f.quotes, reply)
+		}
+	}
+}
 
 func isStore(s string) bool {
 	return strings.HasPrefix(s, "pizza.") ||

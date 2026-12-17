@@ -1,0 +1,259 @@
+package handlers
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"go.laravel.com/web"
+
+	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+	"github.com/danielmichaels/laravel-nats-pizza/views"
+)
+
+// The demo observes all NATS traffic once, regardless of how many tabs
+// have the wire open. Only immutable batches cross into request goroutines.
+var feed struct {
+	sync.Mutex
+	current *broadcast
+}
+
+type broadcast struct {
+	clients map[chan batch]struct{}
+	cancel  context.CancelFunc
+}
+
+type batch struct {
+	wire web.Event
+	tick *update
+}
+
+type update struct {
+	rate, cars      web.Event
+	board           boardPatch
+	online          []pizza.Presence
+	presenceChanged bool
+	changed         map[int64]string
+}
+
+func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
+	feed.Lock()
+	defer feed.Unlock()
+	b := feed.current
+	if b == nil {
+		msgs := make(chan *nats.Msg, 4096)
+		sub, err := nc.ChanSubscribe(">", msgs)
+		if err != nil {
+			return nil, nil, err
+		}
+		// The watch outlives the first request, but stops with the last viewer.
+		ctx, cancel := context.WithCancel(context.Background())
+		watcher, err := kv.WatchAll(ctx)
+		if err != nil {
+			cancel()
+			sub.Unsubscribe()
+			return nil, nil, err
+		}
+		b = &broadcast{clients: make(map[chan batch]struct{}), cancel: cancel}
+		feed.current = b
+		go func() {
+			defer sub.Unsubscribe()
+			defer watcher.Stop()
+			defer b.shutdown()
+			b.run(ctx, msgs, watcher.Updates())
+		}()
+	}
+	ch := make(chan batch, 8)
+	b.clients[ch] = struct{}{}
+	return ch, func() {
+		feed.Lock()
+		defer feed.Unlock()
+		delete(b.clients, ch)
+		if len(b.clients) == 0 && feed.current == b {
+			feed.current = nil
+			b.cancel()
+		}
+	}, nil
+}
+
+func (b *broadcast) shutdown() {
+	feed.Lock()
+	defer feed.Unlock()
+	if feed.current == b {
+		feed.current = nil
+	}
+	b.cancel()
+	for ch := range b.clients {
+		close(ch)
+		delete(b.clients, ch)
+	}
+}
+
+func (b *broadcast) send(v batch) {
+	feed.Lock()
+	defer feed.Unlock()
+	for ch := range b.clients {
+		select {
+		case ch <- v:
+		default:
+			// A stalled viewer can reconnect and get a fresh snapshot.
+			close(ch)
+			delete(b.clients, ch)
+		}
+	}
+	if len(b.clients) == 0 && feed.current == b {
+		feed.current = nil
+		b.cancel()
+	}
+}
+
+var errFeedClosed = errors.New("live feed interrupted")
+
+// IDs survive navigation because the browser retains the wire across pages.
+var rowIDs atomic.Int64
+
+func (b *broadcast) run(ctx context.Context, msgs <-chan *nats.Msg, updates <-chan jetstream.KeyValueEntry) {
+	flush := time.NewTicker(200 * time.Millisecond)
+	defer flush.Stop()
+	second := time.NewTicker(time.Second)
+	defer second.Stop()
+	online := pizza.Online{}
+	var list []pizza.Presence
+	presenceDirty := true
+	cars := map[int64]views.Car{}
+	seen := map[int64]time.Time{}
+	var carPatch web.Event
+	mapDirty := false
+	changed := make(map[int64]string)
+	count := 0
+	var wire wireFeed
+	var rows []views.WireMsg
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-updates:
+			if !ok {
+				return
+			}
+			if online.Apply(e) {
+				presenceDirty = true
+			}
+		case m, ok := <-msgs:
+			if !ok {
+				return
+			}
+			count++
+			switch m.Subject {
+			case pizza.SubjectChanged:
+				var e pizza.OrderChanged
+				if json.Unmarshal(m.Data, &e) == nil {
+					changed[e.OrderID] = e.Status
+					if e.Status == models.Delivered {
+						delete(cars, e.OrderID)
+						delete(seen, e.OrderID)
+						mapDirty = true
+					}
+				}
+			case pizza.SubjectLocation:
+				var l pizza.Location
+				if json.Unmarshal(m.Data, &l) == nil && l.House >= 0 {
+					cars[l.OrderID] = views.Car{OrderID: l.OrderID, Driver: l.Driver, X: l.X, Y: l.Y, House: l.House}
+					seen[l.OrderID] = time.Now()
+					mapDirty = true
+				}
+			}
+			if row, ok := wire.take(m); ok {
+				row.ID = rowIDs.Add(1)
+				rows = append(rows, row)
+				if len(rows) == rowsKept {
+					if !b.flush(rows) {
+						return
+					}
+					rows = rows[:0]
+				}
+			}
+		case <-flush.C:
+			if len(rows) > 0 {
+				if !b.flush(rows) {
+					return
+				}
+				rows = rows[:0]
+			}
+		case <-second.C:
+			rate, err := publicPatch(views.WireRate(count))
+			if err != nil {
+				return
+			}
+			count = 0
+			wire.reset()
+			if online.Prune() {
+				presenceDirty = true
+			}
+			if presenceDirty {
+				list = online.List()
+			}
+			for id, t := range seen {
+				if time.Since(t) > 3*time.Second {
+					delete(cars, id)
+					delete(seen, id)
+					mapDirty = true
+				}
+			}
+			if mapDirty {
+				positions := make([]views.Car, 0, len(cars))
+				for _, c := range cars {
+					positions = append(positions, c)
+				}
+				slices.SortFunc(positions, func(a, b views.Car) int { return cmp.Compare(a.OrderID, b.OrderID) })
+				carPatch, err = publicPatch(views.Map(positions))
+				if err != nil {
+					return
+				}
+				mapDirty = false
+			}
+			if len(changed) > 0 {
+				boards.invalidate()
+				kitchen.invalidate()
+				drivers.invalidate()
+			}
+			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty, changed: changed}})
+			presenceDirty = false
+			changed = make(map[int64]string)
+		}
+	}
+}
+
+func (b *broadcast) flush(rows []views.WireMsg) bool {
+	var html strings.Builder
+	// Prepending a batch should put the newest row first.
+	for _, row := range slices.Backward(rows) {
+		if err := views.WireRow(row).Render(context.Background(), &html); err != nil {
+			return false
+		}
+	}
+	b.send(batch{wire: patchEvent(html.String(), "#wire-rows", "prepend")})
+	return true
+}
+
+var trimRows = patchEvent("", fmt.Sprintf("#wire-rows > .row:nth-child(n+%d)", rowsKept+1), "remove")
+
+// Only components independent of the visitor may be shared.
+func publicPatch(c templ.Component) (web.Event, error) {
+	var html strings.Builder
+	if err := c.Render(context.Background(), &html); err != nil {
+		return web.Event{}, err
+	}
+	return patchEvent(html.String(), "", ""), nil
+}

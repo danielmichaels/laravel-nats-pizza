@@ -38,7 +38,7 @@ func Stats(r *web.Request) *web.Response {
 	return views.Render(r, views.StatsPage(b))
 }
 
-func board(ctx context.Context) (views.Board, error) {
+func loadBoard(ctx context.Context) (views.Board, error) {
 	open, err := model.Query[models.Order]().WhereNe("status", models.Delivered).OrderBy("updated_at").Get(ctx)
 	if err != nil {
 		return views.Board{}, err
@@ -155,7 +155,7 @@ func Kitchen(r *web.Request) *web.Response {
 	return views.Render(r, views.KitchenPage(orders))
 }
 
-func kitchenOrders(ctx context.Context) ([]models.Order, error) {
+func loadKitchen(ctx context.Context) ([]models.Order, error) {
 	return model.Query[models.Order]().WhereIn("status", []any{models.Waiting, models.Baking}).OrderBy("id").Get(ctx)
 }
 
@@ -182,7 +182,7 @@ func Drive(r *web.Request) *web.Response {
 	return views.Render(r, views.DrivePage(orders))
 }
 
-func driveOrders(ctx context.Context) ([]models.Order, error) {
+func loadDrive(ctx context.Context) ([]models.Order, error) {
 	return model.Query[models.Order]().WhereIn("status", []any{models.Ready, models.Delivering}).OrderBy("id").Get(ctx)
 }
 

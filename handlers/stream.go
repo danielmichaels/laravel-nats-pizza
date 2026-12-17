@@ -2,19 +2,16 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"slices"
+	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nuid"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -29,10 +26,6 @@ const (
 	pollingPerSecond = 3
 	rowsKept         = 80
 )
-
-// rowIDs numbers wire rows across streams, since a page keeps its rows
-// when the next page's stream starts.
-var rowIDs atomic.Int64
 
 // streams are the open streams by connection ID, so a page that closes
 // can stop its stream even when a proxy keeps the connection open.
@@ -55,24 +48,28 @@ func Leave(r *web.Request) *web.Response {
 	return web.NoContent()
 }
 
-// Stream keeps a page live over SSE. It reads every NATS message on the
-// server, prepends the safe ones to the wire, moves the cars on the map,
-// and patches the page's live part when an order changes.
+// Stream keeps the personalised parts of each page separate from the shared feed.
 func Stream(r *web.Request) *web.Response {
-	nc, err := laravelnats.Connection(r)
-	if err != nil {
-		return web.Fail(err)
+	q := r.URL.Query()
+	page := q.Get("page")
+	var orderID int64
+	switch page {
+	case "board", "stats", "order", "drive", "kitchen":
+	case "run":
+		id, err := strconv.ParseInt(q.Get("order"), 10, 64)
+		if err != nil || id <= 0 {
+			return web.Abort(http.StatusBadRequest)
+		}
+		orderID = id
+	default:
+		return web.Abort(http.StatusBadRequest)
 	}
-	page := r.URL.Query().Get("page")
-	orderID, _ := strconv.ParseInt(r.URL.Query().Get("order"), 10, 64)
-	msgs := make(chan *nats.Msg, 1024)
-	sub, err := nc.ChanSubscribe(">", msgs)
+	nc, err := laravelnats.Connection(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 	presence, err := pizza.PresenceBucket(r, nc)
 	if err != nil {
-		sub.Unsubscribe()
 		return web.Fail(err)
 	}
 	g := pizza.GuestOf(r)
@@ -84,7 +81,11 @@ func Stream(r *web.Request) *web.Response {
 	return web.EventStream{
 		WithoutEndEvent: true,
 		Stream: func(send func(web.Event) error) error {
-			defer sub.Unsubscribe()
+			events, leave, err := join(nc, presence)
+			if err != nil {
+				return err
+			}
+			defer leave()
 			stop := make(chan struct{})
 			streams.Store(me.Conn, openStream{guest: g.ID, stop: stop})
 			defer streams.Delete(me.Conn)
@@ -96,129 +97,41 @@ func Stream(r *web.Request) *web.Response {
 				defer cancel()
 				_ = presence.Delete(ctx, me.Conn)
 			}()
-			// The stats page watches who is online.
-			online := pizza.Online{}
-			var updates <-chan jetstream.KeyValueEntry
-			if page == "stats" {
-				watcher, err := presence.WatchAll(r)
-				if err != nil {
-					return err
-				}
-				defer watcher.Stop()
-				updates = watcher.Updates()
-			}
-			beat := time.Now()
-			patch := func(c templ.Component, selector, mode string) error {
+			patch := func(c templ.Component) error {
 				html, err := views.Fragment(r, c)
 				if err != nil {
 					return err
 				}
-				return send(patchEvent(html, selector, mode))
+				return send(patchEvent(html, "", ""))
 			}
-			if err := patch(views.WireStatus(true), "", ""); err != nil {
+			if err := patch(views.WireStatus(true)); err != nil {
 				return err
 			}
-			if err := patch(views.StreamConn(me.Conn), "", ""); err != nil {
+			if err := patch(views.StreamConn(me.Conn)); err != nil {
 				return err
 			}
-
-			cars := map[int64]views.Car{}
-			seen := map[int64]time.Time{}
-			tick := time.NewTicker(time.Second)
-			defer tick.Stop()
-			dirty, mapDirty := true, false
-			last := time.Now()
-			perSecond, shown, rows := 0, 0, 0
-			var wire wireFeed
-
+			beat := time.NewTicker(pizza.PresenceBeat)
+			defer beat.Stop()
+			v := viewer{page: page, orderID: orderID, guest: g}
 			for {
 				select {
 				case <-r.Done():
 					return nil
 				case <-stop:
 					return nil
-				case m := <-msgs:
-					perSecond++
-					switch m.Subject {
-					case pizza.SubjectChanged:
-						dirty = true
-						var e pizza.OrderChanged
-						if json.Unmarshal(m.Data, &e) == nil && e.Status == models.Delivered {
-							delete(cars, e.OrderID)
-							delete(seen, e.OrderID)
-							mapDirty = true
-						}
-					case pizza.SubjectLocation:
-						var l pizza.Location
-						if json.Unmarshal(m.Data, &l) == nil {
-							cars[l.OrderID] = views.Car{OrderID: l.OrderID, Driver: l.Driver, X: l.X, Y: l.Y, House: l.House}
-							seen[l.OrderID] = time.Now()
-							mapDirty = true
-						}
+				case <-beat.C:
+					if err := pizza.Announce(r, presence, me); err != nil {
+						return err
 					}
-					row, ok := wire.take(m)
+				case event, ok := <-events:
 					if !ok {
-						continue
+						return errFeedClosed
 					}
-					shown++
-					rows++
-					row.ID = rowIDs.Add(1)
-					if err := patch(views.WireRow(row), "#wire-rows", "prepend"); err != nil {
+					if err := v.write(r, event, send, patch); err != nil {
+						if errors.Is(err, errOrderGone) {
+							return nil
+						}
 						return err
-					}
-				case e := <-updates:
-					if online.Apply(e) {
-						dirty = true
-					}
-				case <-tick.C:
-					if time.Since(beat) >= pizza.PresenceBeat {
-						if err := pizza.Announce(r, presence, me); err != nil {
-							return err
-						}
-						beat = time.Now()
-					}
-					if online.Prune() {
-						dirty = true
-					}
-					if err := patch(views.WireRate(perSecond), "", ""); err != nil {
-						return err
-					}
-					if shown > 0 && rows > rowsKept {
-						if err := send(patchEvent("", fmt.Sprintf("#wire-rows > .row:nth-child(n+%d)", rowsKept+1), "remove")); err != nil {
-							return err
-						}
-					}
-					perSecond, shown = 0, 0
-					wire.reset()
-					for id, t := range seen {
-						if time.Since(t) > 3*time.Second {
-							delete(cars, id)
-							delete(seen, id)
-							mapDirty = true
-						}
-					}
-					if page == "board" && mapDirty {
-						list := make([]views.Car, 0, len(cars))
-						for _, c := range cars {
-							list = append(list, c)
-						}
-						slices.SortFunc(list, func(a, b views.Car) int { return int(a.OrderID - b.OrderID) })
-						if err := patch(views.Map(list), "", ""); err != nil {
-							return err
-						}
-						mapDirty = false
-					}
-					if dirty || time.Since(last) >= 5*time.Second {
-						c, err := live(r, page, orderID, online)
-						if err != nil {
-							return err
-						}
-						if c != nil {
-							if err := patch(c, "", ""); err != nil {
-								return err
-							}
-						}
-						dirty, last = false, time.Now()
 					}
 				}
 			}
@@ -226,33 +139,131 @@ func Stream(r *web.Request) *web.Response {
 	}.Response()
 }
 
-// live is the part of the page that changes with the orders.
-func live(r *web.Request, page string, orderID int64, online pizza.Online) (templ.Component, error) {
-	switch page {
+type viewer struct {
+	page    string
+	orderID int64
+	guest   *pizza.Guest
+	last    time.Time
+	cars    web.Event
+	orders  []models.Order
+}
+
+var errOrderGone = errors.New("order no longer exists")
+
+func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, patch func(templ.Component) error) error {
+	u := event.tick
+	if u == nil {
+		if err := send(event.wire); err != nil {
+			return err
+		}
+		// The DOM keeps rows across navigation, even on a brand new stream.
+		return send(trimRows)
+	}
+	if err := send(u.rate); err != nil {
+		return err
+	}
+	if v.page == "board" && u.cars.Name != "" && u.cars.Data != v.cars.Data {
+		if err := send(u.cars); err != nil {
+			return err
+		}
+		v.cars = u.cars
+	}
+	if time.Since(v.last) < 5*time.Second && !v.refresh(r, u) {
+		return nil
+	}
+	v.last = time.Now()
+	switch v.page {
+	case "board":
+		e, err := u.board.render(r)
+		if err != nil {
+			return err
+		}
+		return send(e)
 	case "stats":
 		b, err := board(r)
-		return views.StatsLive(b, online.List()), err
-	case "board":
-		b, err := board(r)
-		return views.BoardLive(b), err
-	case "order":
-		orders, err := guestOrders(r, pizza.GuestOf(r))
-		return views.CustomerLive(orders), err
-	case "kitchen":
-		orders, err := kitchenOrders(r)
-		return views.KitchenLive(orders), err
-	case "drive":
-		orders, err := driveOrders(r)
-		return views.DriveLive(orders), err
-	case "run":
-		order, err := model.Find[models.Order](r, orderID)
 		if err != nil {
-			return nil, nil
+			return err
+		}
+		return patch(views.StatsLive(b, u.online))
+	case "order":
+		orders, err := guestOrders(r, v.guest)
+		if err != nil {
+			return err
+		}
+		v.orders = orders
+		return patch(views.CustomerLive(orders))
+	case "kitchen":
+		tickets, err := kitchenOrders(r)
+		if err != nil {
+			return err
+		}
+		return patch(views.KitchenLive(tickets))
+	case "drive":
+		tickets, err := driveOrders(r)
+		if err != nil {
+			return err
+		}
+		return patch(views.DriveLive(tickets))
+	case "run":
+		order, err := model.Find[models.Order](r, v.orderID)
+		if db.IsNotFound(err) {
+			return errOrderGone
+		}
+		if err != nil {
+			return err
 		}
 		run, found, err := runOf(r, order)
-		return views.RunLive(order, run, found), err
+		if err != nil {
+			return err
+		}
+		return patch(views.RunLive(order, run, found))
 	}
-	return nil, nil
+	return nil
+}
+
+// Reconcile missed events, receipts, countdowns and delayed counter writes
+// every five seconds. Between reconciliations, refresh only affected pages.
+func (v *viewer) refresh(ctx context.Context, u *update) bool {
+	switch v.page {
+	case "stats":
+		return u.presenceChanged || len(u.changed) > 0
+	case "board":
+		return len(u.changed) > 0
+	case "run":
+		_, ok := u.changed[v.orderID]
+		return ok
+	case "order":
+		for _, o := range v.orders {
+			if _, ok := u.changed[o.ID]; ok {
+				return true
+			}
+		}
+		// A placement carries no guest ID on the wire. Resolve ownership from
+		// the shared kitchen snapshot instead of querying every guest's history.
+		for _, status := range u.changed {
+			if status != models.Waiting {
+				continue
+			}
+			tickets, err := kitchenOrders(ctx)
+			if err != nil {
+				return true
+			}
+			for _, ticket := range tickets {
+				if ticket.GuestID == v.guest.ID && u.changed[ticket.ID] == models.Waiting {
+					return true
+				}
+			}
+			return false
+		}
+	case "kitchen", "drive":
+		for _, status := range u.changed {
+			if status == models.Ready || (v.page == "kitchen" && (status == models.Waiting || status == models.Baking)) ||
+				(v.page == "drive" && (status == models.Delivering || status == models.Delivered)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // patchEvent is a Datastar patch-elements event. Each line of the HTML
