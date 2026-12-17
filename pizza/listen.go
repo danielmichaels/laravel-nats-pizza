@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"go.laravel.com/cache"
@@ -65,12 +66,17 @@ func Stats(ctx context.Context) (int64, time.Duration, error) {
 	return n, time.Duration(secs/n) * time.Second, err
 }
 
-// The till keeps the day's running totals in the cache. Its durable
-// subscription replays every order placed today when it starts, and it
-// rings each order up once, even when a message arrives twice.
-var tillKeys = struct{ Orders, Pizzas, Surcharges, Delivery string }{
-	"till.orders", "till.pizzas", "till.surcharges", "till.delivery",
-}
+// The till keeps the day's running totals in one cache value. Its durable
+// subscription replays every order placed today when it starts, and a
+// message can arrive twice. So the value also holds the orders it rang up
+// recently, and one compare-and-swap writes them with the totals: a failed
+// write changes nothing, and a repeat finds its order already rung up.
+const tillKey = "till.totals"
+
+// tillRemembers is how long the till remembers an order. A message arrives
+// again at most about ten minutes after its first delivery: five tries
+// with up to six minutes of backoff and 30 s ack waits.
+const tillRemembers = 15 * time.Minute
 
 // Till is the money the store has taken today.
 type Till struct {
@@ -79,34 +85,57 @@ type Till struct {
 
 func (t Till) Total() int64 { return t.Pizzas + t.Surcharges + t.Delivery }
 
+// tillValue is what the cache holds. Rung is a slice, not a map, because
+// compare-and-swap compares the encoded bytes, and map keys don't encode
+// in a fixed order.
+type tillValue struct {
+	Till
+	Rung []rungUp `json:"rung"`
+}
+
+// rungUp is an order that the till rang up At, in Unix seconds.
+type rungUp struct {
+	Order int64 `json:"order"`
+	At    int64 `json:"at"`
+}
+
 func ring(ctx context.Context, e OrderPlaced) error {
-	first, err := cache.Add(ctx, fmt.Sprintf("till.rung.%d", e.OrderID), true, 24*time.Hour)
-	if err != nil || !first {
-		return err
-	}
-	for key, by := range map[string]int64{
-		tillKeys.Orders: 1, tillKeys.Pizzas: e.Quote.Pizza, tillKeys.Surcharges: e.Surcharge, tillKeys.Delivery: e.Delivery,
-	} {
-		if _, err := cache.IncrementOrAdd(ctx, key, by, 24*time.Hour); err != nil {
+	for {
+		old, found, err := cache.Get[tillValue](ctx, tillKey)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(old.Rung, func(r rungUp) bool { return r.Order == e.OrderID }) {
+			return nil
+		}
+		now := time.Now().Unix()
+		next := tillValue{Till: old.Till}
+		for _, r := range old.Rung {
+			if now-r.At < int64(tillRemembers/time.Second) {
+				next.Rung = append(next.Rung, r)
+			}
+		}
+		next.Rung = append(next.Rung, rungUp{Order: e.OrderID, At: now})
+		next.Orders++
+		next.Pizzas += e.Quote.Pizza
+		next.Surcharges += e.Surcharge
+		next.Delivery += e.Delivery
+		var swapped bool
+		if found {
+			swapped, err = cache.CompareAndSwap(ctx, tillKey, old, next, 24*time.Hour)
+		} else {
+			swapped, err = cache.Add(ctx, tillKey, next, 24*time.Hour)
+		}
+		if err != nil || swapped {
 			return err
 		}
 	}
-	return nil
 }
 
 // TillTotals reads the till.
 func TillTotals(ctx context.Context) (Till, error) {
-	var t Till
-	for key, into := range map[string]*int64{
-		tillKeys.Orders: &t.Orders, tillKeys.Pizzas: &t.Pizzas, tillKeys.Surcharges: &t.Surcharges, tillKeys.Delivery: &t.Delivery,
-	} {
-		n, _, err := cache.Get[int64](ctx, key)
-		if err != nil {
-			return Till{}, err
-		}
-		*into = n
-	}
-	return t, nil
+	v, _, err := cache.Get[tillValue](ctx, tillKey)
+	return v.Till, err
 }
 
 func audit(ctx context.Context, e OrderChanged) error {
