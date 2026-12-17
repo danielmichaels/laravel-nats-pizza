@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/a-h/templ"
@@ -24,6 +25,10 @@ const (
 	rowsPerSecond = 25
 	rowsKept      = 80
 )
+
+// rowIDs numbers wire rows across streams, since a page keeps its rows
+// when the next page's stream starts.
+var rowIDs atomic.Int64
 
 // Stream keeps a page live over SSE. It reads every NATS message on the
 // server, prepends the safe ones to the wire, moves the cars on the map,
@@ -97,18 +102,18 @@ func Stream(r *web.Request) *web.Response {
 					}
 					shown++
 					rows++
-					row.ID = rows
+					row.ID = rowIDs.Add(1)
 					if err := patch(views.WireRow(row), "#wire-rows", "prepend"); err != nil {
 						return err
-					}
-					if rows > rowsKept {
-						if err := send(patchEvent("", fmt.Sprintf("#w-%d", rows-rowsKept), "remove")); err != nil {
-							return err
-						}
 					}
 				case <-tick.C:
 					if err := patch(views.WireRate(perSecond), "", ""); err != nil {
 						return err
+					}
+					if shown > 0 && rows > rowsKept {
+						if err := send(patchEvent("", fmt.Sprintf("#wire-rows > .row:nth-child(n+%d)", rowsKept+1), "remove")); err != nil {
+							return err
+						}
 					}
 					perSecond, shown = 0, 0
 					for id, t := range seen {

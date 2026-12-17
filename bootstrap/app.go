@@ -74,7 +74,7 @@ func Options() laravel.Options {
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
 		Features:   pizza.Features,
-		Jobs:       []any{pizza.PrintReceipt{}},
+		Jobs:       []any{pizza.PrintReceipt{}, pizza.PlaceOrder{}},
 		Workflows:  []any{pizza.Deliver{}},
 		Schedule: func(ctx context.Context, s *schedule.Schedule) {
 			s.Call("rush hour", rushHour).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()

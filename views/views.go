@@ -5,12 +5,15 @@ package views
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"html/template"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,6 +104,21 @@ func stay() templ.Attributes {
 	return templ.Attributes{"data-on:submit__prevent": "@post(el.action, {contentType: 'form'})"}
 }
 
+// navigate makes a link swap in its page without reloading the nav and the
+// NATS wire, which stay the same on every page. A click that opens a new
+// tab still follows the link.
+func navigate() templ.Attributes {
+	return templ.Attributes{"data-on:click": "if (evt.button || evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return; evt.preventDefault(); history.pushState(null, '', el.href); window.scrollTo(0, 0); @get(el.href)"}
+}
+
+// nonce is a new random ID for a form, which the server uses to drop a
+// second submit of the same form.
+func nonce() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
 func secs(d time.Duration) string {
@@ -127,7 +145,17 @@ type Board struct {
 	Open      int
 	Delivered int64
 	Average   time.Duration
+	Till      pizza.Till
 	Lanes     []Lane
+}
+
+// priceParts is the order's price, item by item.
+func priceParts(o models.Order) string {
+	s := money(o.PizzaCents) + " pizza"
+	if o.SurchargeCents > 0 {
+		s += " + " + money(o.SurchargeCents) + " busy kitchen"
+	}
+	return s + " + " + money(o.DeliveryCents) + " delivery"
 }
 
 // Car is a driver on the map.
@@ -138,7 +166,57 @@ type Car struct {
 	House   int
 }
 
-func house(i int) [2]float64 { return pizza.Houses[i%len(pizza.Houses)] }
+func house(i int) pizza.House { return pizza.Houses[i%len(pizza.Houses)] }
+
+// blocks are the city blocks between the streets, as x, y, width, height.
+var blocks = func() [][4]float64 {
+	edges := func(streets []float64, size float64) [][2]float64 {
+		var out [][2]float64
+		from := 0.0
+		for _, s := range append(slices.Clone(streets), size+5) {
+			if to := s - 5; to > from {
+				out = append(out, [2]float64{from, to})
+			}
+			from = s + 5
+		}
+		return out
+	}
+	var out [][4]float64
+	for _, x := range edges(pizza.StreetsX, 320) {
+		for _, y := range edges(pizza.StreetsY, 200) {
+			out = append(out, [4]float64{x[0], y[0], x[1] - x[0], y[1] - y[0]})
+		}
+	}
+	return out
+}()
+
+func points(route [][2]float64) string {
+	var s []string
+	for _, p := range route {
+		s = append(s, fmt.Sprintf("%g,%g", p[0], p[1]))
+	}
+	return strings.Join(s, " ")
+}
+
+func initial(name string) string {
+	for _, r := range name {
+		return string(r)
+	}
+	return "?"
+}
+
+// progress is how far the order is through its current status, from 0 to
+// 1. A wait reaches 1 when a bot takes over.
+func progress(o models.Order) float64 {
+	limit := map[string]time.Duration{
+		models.Waiting: pizza.BotAfter, models.Baking: pizza.BakeFor,
+		models.Ready: pizza.BotAfter, models.Delivering: pizza.DriveFor,
+	}[o.Status]
+	if limit == 0 {
+		return 0
+	}
+	return min(float64(o.Age())/float64(limit), 1)
+}
 
 // trackerSteps are the steps of the customer's order tracker.
 var trackerSteps = []struct{ Status, Label string }{

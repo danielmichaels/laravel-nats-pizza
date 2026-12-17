@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -13,8 +14,9 @@ import (
 
 // wire turns NATS messages into rows that are safe to show to anyone. It
 // hides sessions and system traffic, hides KV keys other than locks, since
-// rate limit keys hold IP addresses, and shows payloads only for the
-// store's own subjects and their quote replies.
+// rate limit keys hold IP addresses, shows only the name and run ID of
+// queued jobs, and shows payloads only for the store's own subjects and
+// their quote replies.
 type wire struct {
 	quotes map[string]bool
 }
@@ -50,6 +52,10 @@ func (w *wire) row(m *nats.Msg) (views.WireMsg, bool) {
 		}
 	case strings.HasPrefix(s, "laravel.queues."):
 		row.Kind = "queue"
+		if job, ok := jobOf(m.Data); ok {
+			row.Payload = job
+			return row, true
+		}
 	case strings.Contains(s, "$KV.") || strings.Contains(s, ".KV_"):
 		row.Kind = "kv"
 		row.Subject = hideKey(s)
@@ -63,6 +69,26 @@ func (w *wire) row(m *nats.Msg) (views.WireMsg, bool) {
 		row.Payload = fmt.Sprintf("[%d bytes hidden]", len(m.Data))
 	}
 	return row, true
+}
+
+// jobOf is a queued job's name and, for a workflow step, its run ID. The
+// job's other data can hold a guest's ID, so the wire never shows it.
+func jobOf(data []byte) (string, bool) {
+	var p struct {
+		Job  string `json:"job"`
+		Data struct {
+			RunID string `json:"run_id"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(data, &p) != nil || p.Job == "" {
+		return "", false
+	}
+	out := map[string]string{"job": p.Job}
+	if p.Data.RunID != "" {
+		out["run"] = p.Data.RunID
+	}
+	b, _ := json.Marshal(out)
+	return string(b), true
 }
 
 // hideKey replaces the key in a KV subject, unless the bucket holds locks.

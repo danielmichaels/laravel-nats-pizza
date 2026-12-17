@@ -17,7 +17,6 @@ templ BoardPage(b Board, cars []Car) {
 			@BoardLive(b)
 			<aside class="side">
 				<div class="panel">
-					<div class="panel-h">Delivery map</div>
 					@Map(cars)
 					<p class="muted small">Click a ticket to open its workflow run.</p>
 				</div>
@@ -41,6 +40,10 @@ templ BoardLive(b Board) {
 				</b>
 				<span>avg delivery</span>
 			</div>
+			<div class="stat till">
+				<b>{ money(b.Till.Total()) }</b>
+				<span>taken: { money(b.Till.Pizzas) } pizzas · { money(b.Till.Delivery) } delivery · { money(b.Till.Surcharges) } busy kitchen</span>
+			</div>
 		</div>
 		<div class="lanes">
 			for _, lane := range b.Lanes {
@@ -56,11 +59,14 @@ templ BoardLive(b Board) {
 }
 
 templ ticket(o models.Order) {
-	<a class={ "ticket", templ.KV("late", o.Age() > 25*time.Second) } href={ orderURL(o.ID) }>
+	<a class={ "ticket", templ.KV("late", progress(o) >= 0.8) } href={ orderURL(o.ID) } { navigate()... }>
 		<span class="id"><span>#{ strconv.FormatInt(o.ID, 10) }</span><span>{ secs(o.Age()) }</span></span>
-		<span class="what">{ o.PizzaName }</span>
+		<span class="what">
+			@pie(o.Pizza)
+			{ o.PizzaName }
+		</span>
 		<span class="who">
-			switch {
+			switch  {
 				case o.DriverName != "":
 					🛵 { o.DriverName }
 				case o.CookName != "":
@@ -69,38 +75,41 @@ templ ticket(o models.Order) {
 					{ "for " + o.GuestName }
 			}
 		</span>
+		<span class="bar"><i style={ fmt.Sprintf("width: %.0f%%", progress(o)*100) }></i></span>
 	</a>
 }
 
 templ Map(cars []Car) {
-	<svg id="map" class="map" viewBox="0 0 320 200" role="img" aria-label="Delivery map">
-		<g class="streets">
-			for _, y := range []int{30, 100, 170} {
-				<rect x="0" y={ strconv.Itoa(y - 4) } width="320" height="8"></rect>
-			}
-			for _, x := range []int{20, 80, 160, 240, 300} {
-				<rect x={ strconv.Itoa(x - 4) } y="0" width="8" height="200"></rect>
-			}
-		</g>
-		<g class="houses">
-			for _, h := range pizza.Houses {
-				<rect x={ fmt.Sprint(h[0] - 6) } y={ fmt.Sprint(h[1] - 6) } width="12" height="12" rx="2"></rect>
-			}
-		</g>
-		for _, c := range cars {
-			<line class="route" x1={ fmt.Sprint(c.X) } y1={ fmt.Sprint(c.Y) } x2={ fmt.Sprint(house(c.House)[0]) } y2={ fmt.Sprint(house(c.House)[1]) }></line>
-			<rect class="dest" x={ fmt.Sprint(house(c.House)[0] - 7) } y={ fmt.Sprint(house(c.House)[1] - 7) } width="14" height="14" rx="3"></rect>
-		}
-		<circle class="store" cx={ fmt.Sprint(pizza.Store[0]) } cy={ fmt.Sprint(pizza.Store[1]) } r="11"></circle>
-		<text class="store-label" x={ fmt.Sprint(pizza.Store[0]) } y={ fmt.Sprint(pizza.Store[1] + 4) }>🍕</text>
-		for _, c := range cars {
-			<g class="car">
-				<circle cx={ fmt.Sprint(c.X) } cy={ fmt.Sprint(c.Y) } r="10"></circle>
-				<text x={ fmt.Sprint(c.X) } y={ fmt.Sprint(c.Y + 4) }>🛵</text>
-				<text class="car-label" x={ fmt.Sprint(c.X) } y={ fmt.Sprint(c.Y - 14) }>#{ strconv.FormatInt(c.OrderID, 10) }</text>
+	<div id="map">
+		<div class="panel-h"><span>Drivers</span><span>{ strconv.Itoa(len(cars)) } on the road</span></div>
+		<svg class="map" viewBox="0 0 320 200" role="img" aria-label="Delivery map">
+			<g class="blocks">
+				for _, b := range blocks {
+					<rect x={ fmt.Sprint(b[0]) } y={ fmt.Sprint(b[1]) } width={ fmt.Sprint(b[2]) } height={ fmt.Sprint(b[3]) } rx="3"></rect>
+				}
 			</g>
-		}
-	</svg>
+			<g class="houses">
+				for _, h := range pizza.Houses {
+					<rect x={ fmt.Sprint(h.Lot[0] - 6) } y={ fmt.Sprint(h.Lot[1] - 6) } width="12" height="12" rx="2"></rect>
+				}
+			</g>
+			for _, c := range cars {
+				<polyline class="route" points={ points(pizza.Route(c.House)) }></polyline>
+				<rect class="dest" x={ fmt.Sprint(house(c.House).Lot[0] - 7) } y={ fmt.Sprint(house(c.House).Lot[1] - 7) } width="14" height="14" rx="3"></rect>
+			}
+			<g class="store" transform={ fmt.Sprintf("translate(%g %g)", pizza.Store[0], pizza.Store[1]) }>
+				<circle r="9"></circle>
+				<text y="3.5">J</text>
+			</g>
+			for _, c := range cars {
+				<g id={ fmt.Sprintf("car-%d", c.OrderID) } class="car" style={ fmt.Sprintf("transform: translate(%.1fpx, %.1fpx)", c.X, c.Y) }>
+					<title>#{ strconv.FormatInt(c.OrderID, 10) } { c.Driver }</title>
+					<circle r="7"></circle>
+					<text y="3">{ initial(c.Driver) }</text>
+				</g>
+			}
+		</svg>
+	</div>
 }
 
 templ CustomerPage(menu []pizza.Pizza, orders []models.Order) {
@@ -113,7 +122,8 @@ templ CustomerPage(menu []pizza.Pizza, orders []models.Order) {
 					<form class="item" method="post" action="/order" { stay()... }>
 						@CSRFField(ctx)
 						<input type="hidden" name="pizza" value={ p.Slug }/>
-						<span class="pie" aria-hidden="true"></span>
+						<input type="hidden" name="nonce" value={ nonce() }/>
+						@pie(p.Slug)
 						<b>{ p.Name }</b>
 						<span class="muted">from { money(p.Cents) }</span>
 						if p.Pineapple {
@@ -128,6 +138,86 @@ templ CustomerPage(menu []pizza.Pizza, orders []models.Order) {
 	}
 }
 
+// pie draws the pizza with its own toppings.
+templ pie(slug string) {
+	<svg class="pie" viewBox="0 0 48 48" aria-hidden="true">
+		<circle cx="24" cy="24" r="23" fill="#d9822b"></circle>
+		<circle cx="24" cy="24" r="19.5" fill="#c8452c"></circle>
+		<circle cx="24" cy="24" r="18" fill="#f6d27a"></circle>
+		switch slug {
+			case "margherita":
+				<g fill="#fffaf0">
+					<circle cx="16" cy="18" r="4"></circle>
+					<circle cx="31" cy="16" r="3.5"></circle>
+					<circle cx="29" cy="31" r="4"></circle>
+					<circle cx="15" cy="30" r="3"></circle>
+				</g>
+				<g fill="#3d8b37">
+					<ellipse cx="23" cy="23" rx="4" ry="2" transform="rotate(-30 23 23)"></ellipse>
+					<ellipse cx="22" cy="12" rx="3" ry="1.6" transform="rotate(20 22 12)"></ellipse>
+					<ellipse cx="36" cy="24" rx="3" ry="1.6" transform="rotate(70 36 24)"></ellipse>
+					<ellipse cx="21" cy="36" rx="3" ry="1.6" transform="rotate(-10 21 36)"></ellipse>
+				</g>
+			case "pepperoni":
+				<g fill="#b8322a" stroke="#8e2219" stroke-width="1">
+					<circle cx="17" cy="16" r="4"></circle>
+					<circle cx="31" cy="15" r="4"></circle>
+					<circle cx="24" cy="25" r="4"></circle>
+					<circle cx="14" cy="30" r="4"></circle>
+					<circle cx="33" cy="30" r="4"></circle>
+					<circle cx="24" cy="37" r="3"></circle>
+				</g>
+			case "hawaiian":
+				<g fill="#ec9ca3">
+					<rect x="13" y="14" width="7" height="5" rx="1" transform="rotate(-15 16 16)"></rect>
+					<rect x="28" y="24" width="7" height="5" rx="1" transform="rotate(20 31 26)"></rect>
+					<rect x="15" y="30" width="7" height="5" rx="1" transform="rotate(10 18 32)"></rect>
+				</g>
+				<g fill="#ffe04d" stroke="#d9a400" stroke-width=".8">
+					<path d="M27 11 l6 2 -3 5 z"></path>
+					<path d="M19 22 l6 1 -2 5 z"></path>
+					<path d="M33 33 l-1 6 -5 -3 z"></path>
+					<path d="M10 23 l5 -2 1 5 z"></path>
+				</g>
+			case "meat-lovers":
+				<g fill="#b8322a" stroke="#8e2219" stroke-width="1">
+					<circle cx="16" cy="17" r="3.5"></circle>
+					<circle cx="32" cy="29" r="3.5"></circle>
+					<circle cx="20" cy="33" r="3"></circle>
+				</g>
+				<g fill="#6e3f22">
+					<circle cx="27" cy="15" r="2.2"></circle>
+					<circle cx="24" cy="23" r="2.2"></circle>
+					<circle cx="34" cy="20" r="2"></circle>
+					<circle cx="13" cy="26" r="2"></circle>
+					<circle cx="28" cy="37" r="2"></circle>
+				</g>
+				<g stroke="#a0442c" stroke-width="2.2" stroke-linecap="round" fill="none">
+					<path d="M18 24 q3 -2 6 0 t6 0"></path>
+					<path d="M12 33 q2 -2 4 0"></path>
+				</g>
+			case "veggie":
+				<g fill="none" stroke="#3d9a3a" stroke-width="2" stroke-linecap="round">
+					<path d="M13 17 a5 5 0 0 1 8 -2"></path>
+					<path d="M28 33 a5 5 0 0 0 8 -3"></path>
+				</g>
+				<g fill="none" stroke="#7b3f8c" stroke-width="1.6" stroke-linecap="round">
+					<path d="M29 12 a6 6 0 0 1 6 6"></path>
+					<path d="M12 28 a6 6 0 0 0 5 7"></path>
+				</g>
+				<g fill="none" stroke="#24170f" stroke-width="1.6">
+					<circle cx="24" cy="22" r="2"></circle>
+					<circle cx="33" cy="24" r="1.8"></circle>
+					<circle cx="20" cy="31" r="1.8"></circle>
+				</g>
+				<g fill="#e9dcc5" stroke="#a88f6a" stroke-width=".6">
+					<path d="M17 21 a3 3 0 0 1 6 0 z"></path>
+					<path d="M23 37 a3 3 0 0 1 6 0 z"></path>
+				</g>
+		}
+	</svg>
+}
+
 templ CustomerLive(orders []models.Order) {
 	<div id="customer-live">
 		if len(orders) > 0 {
@@ -137,8 +227,9 @@ templ CustomerLive(orders []models.Order) {
 			<div class="tracker">
 				<div class="tracker-h">
 					<b>#{ strconv.FormatInt(o.ID, 10) } { o.PizzaName }</b>
-					<span class="muted">{ money(o.Cents) } · <a href={ orderURL(o.ID) }>workflow run</a></span>
+					<span class="muted">{ money(o.Cents) } · <a href={ orderURL(o.ID) } { navigate()... }>workflow run</a></span>
 				</div>
+				<p class="muted small price">{ priceParts(o) }</p>
 				<div class="steps">
 					for i := range trackerSteps {
 						<div class={ stepClass(o, i) }></div>
@@ -186,7 +277,10 @@ templ KitchenLive(orders []models.Order) {
 		for _, o := range orders {
 			<div class={ "kticket", templ.KV("mine", o.GuestID == guest(ctx).ID) }>
 				<div class="h"><span>#{ strconv.FormatInt(o.ID, 10) }</span><span>{ secs(o.Age()) }</span></div>
-				<b>{ o.PizzaName }</b>
+				<b class="name">
+					@pie(o.Pizza)
+					{ o.PizzaName }
+				</b>
 				<span class="muted small">{ "for " + o.GuestName }</span>
 				if o.Status == models.Waiting {
 					<form method="post" action={ postURL("/kitchen/%d", o.ID) } { stay()... }>
@@ -220,6 +314,7 @@ templ DriveLive(orders []models.Order) {
 			<div class={ "kticket", templ.KV("mine", o.GuestID == guest(ctx).ID) }>
 				<div class="h"><span>#{ strconv.FormatInt(o.ID, 10) }</span><span>house { strconv.FormatInt(o.House+1, 10) }</span></div>
 				<b>{ o.PizzaName }</b>
+				<span class="fee">{ money(o.DeliveryCents) } delivery fee</span>
 				<span class="muted small">{ "for " + o.GuestName }</span>
 				if o.Status == models.Ready {
 					<form method="post" action={ postURL("/drive/%d", o.ID) } { stay()... }>
@@ -237,8 +332,9 @@ templ DriveLive(orders []models.Order) {
 templ OrderPage(o models.Order, run workflow.RunInfo, found bool) {
 	@AppLayout(Page{Title: fmt.Sprintf("Order %d", o.ID), Nav: "dispatch", Stream: fmt.Sprintf("/stream?page=run&order=%d", o.ID)}) {
 		<div class="detail">
-			<p><a href="/">← Dispatch</a></p>
+			<p><a href="/" { navigate()... }>← Dispatch</a></p>
 			<h1>Order #{ strconv.FormatInt(o.ID, 10) } · { o.PizzaName } · { money(o.Cents) }</h1>
+			<p class="muted">{ priceParts(o) }</p>
 			@RunLive(o, run, found)
 		</div>
 	}

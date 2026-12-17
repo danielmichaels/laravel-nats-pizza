@@ -22,7 +22,7 @@ type OrderPlaced struct {
 	OrderID int64  `json:"order_id"`
 	Pizza   string `json:"pizza"`
 	Guest   string `json:"guest"`
-	Cents   int64  `json:"cents"`
+	Quote
 }
 
 func (OrderPlaced) PublishDurableOn() string { return SubjectPlaced }
@@ -58,13 +58,19 @@ type Location struct {
 	Y       float64 `json:"y"`
 }
 
-// QuoteRequest asks the pricing service for the price of a pizza.
+// QuoteRequest asks the pricing service for the price of a pizza sent to
+// a house.
 type QuoteRequest struct {
 	Pizza string `json:"pizza"`
 	Cents int64  `json:"cents"`
+	House int    `json:"house"`
 }
 
-type QuoteReply struct {
-	Cents int64  `json:"cents"`
-	Note  string `json:"note"`
+// Quote is an order's price. Cents is the total.
+type Quote struct {
+	Cents     int64  `json:"cents"`
+	Pizza     int64  `json:"pizza_cents"`
+	Surcharge int64  `json:"surcharge_cents"`
+	Delivery  int64  `json:"delivery_cents"`
+	Note      string `json:"note,omitempty"`
 }

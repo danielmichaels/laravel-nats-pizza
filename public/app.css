@@ -35,6 +35,8 @@ main { flex: 1; padding: 16px; }
 .board { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
 @media (max-width: 860px) { .board { grid-template-columns: 1fr; } }
 .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 14px; }
+.stat.till b { color: var(--basil); }
+.tracker .price { margin: 4px 0 0; }
 .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--mute); font-size: 13px; }
 .lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -43,29 +45,37 @@ main { flex: 1; padding: 16px; }
 .lane-h b { color: var(--ink); font-weight: 500; }
 .ticket { display: block; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .ticket:hover { border-color: #4a5060; }
-.ticket.late { border-left: 3px solid var(--sauce); }
+.ticket .bar { display: block; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+.ticket .bar i { display: block; height: 100%; background: var(--cheese); transition: width 1s linear; }
+.ticket.late .bar i { background: var(--sauce); }
 .ticket .id { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; color: var(--mute); }
-.ticket .what { display: block; font-weight: 500; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket .what { font-weight: 500; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ticket .who { display: block; color: var(--mute); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-.panel-h { color: var(--mute); font-size: 13px; margin-bottom: 6px; }
+.panel-h { display: flex; justify-content: space-between; color: var(--mute); font-size: 13px; margin-bottom: 8px; }
 
-.map { width: 100%; display: block; }
-.map .streets rect { fill: #262a32; }
-.map .houses rect { fill: #3a3f4a; }
-.map .route { stroke: var(--cheese); stroke-width: 1; stroke-dasharray: 3 3; }
+.map { width: 100%; display: block; background: #15171c; border-radius: 6px; }
+.map .blocks rect { fill: #20242b; }
+.map .houses rect { fill: #363b46; }
+.map .route { fill: none; stroke: var(--cheese); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: .7; }
 .map .dest { fill: none; stroke: var(--cheese); stroke-width: 1.5; }
-.map .store { fill: var(--sauce); }
-.map text { text-anchor: middle; font-size: 11px; }
-.map .car circle { fill: var(--cheese); }
-.map .car-label { fill: var(--ink); font-family: var(--mono); font-size: 9px; }
+.map .store circle { fill: var(--sauce); }
+.map text { text-anchor: middle; font: 600 9px system-ui, sans-serif; fill: #fff; }
+.map .car { transition: transform 1s linear; }
+.map .car circle { fill: var(--cheese); stroke: #15171c; stroke-width: 1.5; }
+.map .car text { fill: #121418; font-size: 8px; }
+@media (prefers-reduced-motion: reduce) { .map .car { transition: none; } }
 
 .light { --ink: #24170f; --mute: #7c6a5d; --line: #ecdccb; background: #fffaf3; color: var(--ink); }
 .store-front { max-width: 920px; margin: 0 auto; }
 .menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 14px; }
 .item, .kticket { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
 .item form, .kticket form { margin-top: auto; }
-.pie { width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f9d77e 0 30%, #f0a23a 31% 58%, #d9822b 59%); }
+.pie { width: 56px; height: 56px; flex: none; }
+.ticket .what { display: flex; align-items: center; gap: 6px; }
+.ticket .what .pie { width: 20px; height: 20px; }
+.kticket .name { display: flex; align-items: center; gap: 8px; }
+.kticket .name .pie { width: 32px; height: 32px; }
 .flag { font-size: 12px; color: #2e9e6a; }
 .btn { margin-top: 6px; background: #e0412b; color: #fff; border: 0; border-radius: 999px; padding: 7px 14px; font-weight: 600; width: 100%; }
 .btn.alt { background: #24170f; }
@@ -86,6 +96,7 @@ main { flex: 1; padding: 16px; }
 .kticket.mine { border-top-color: #e0412b; }
 .kticket .h { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; color: var(--mute); }
 .kticket b { font-size: 16px; }
+.kticket .fee { color: #2e9e6a; font-weight: 600; }
 
 .detail { max-width: 920px; }
 .steps-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
@@ -98,9 +109,14 @@ main { flex: 1; padding: 16px; }
 
 .wire { border-top: 1px solid var(--line); background: #0d0f12; color: #eef0f4; }
 .wire-h { display: flex; align-items: center; gap: 10px; padding: 8px 16px; flex-wrap: wrap; }
-.wire-status { color: #8b92a1; font-size: 13px; }
+.wire-status { color: #8b92a1; font-size: 13px; min-width: 6.5em; }
 .wire-status.on::before { content: "● "; color: var(--basil); }
 .filters { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+#wire-rate { margin-left: auto; }
+.pause { background: transparent; border: 1px solid #2a2e37; border-radius: 999px; padding: 1px 10px; color: #8b92a1; font-size: 13px; }
+.pause:hover { color: #eef0f4; }
+.wire[data-paused] #wire-rows { display: none; }
+@media (max-width: 640px) { .filters { order: 1; flex-basis: 100%; } }
 .filters button { background: transparent; border: 1px solid #2a2e37; border-radius: 999px; padding: 1px 10px; color: #8b92a1; font-size: 13px; text-transform: capitalize; }
 .filters button[aria-pressed="true"] { color: #eef0f4; border-color: #596070; background: #1d2129; }
 .wire-rows { height: 190px; overflow: hidden; font-family: var(--mono); font-size: 12px; padding: 0 16px 8px; }

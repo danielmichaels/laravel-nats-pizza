@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"go.laravel.com/cache"
@@ -24,15 +26,62 @@ const MaxOpen = 50
 
 var ErrFull = errors.New("the store is full")
 
-// Store is where the drivers start, and Houses are where they go, on the
-// map's 320 by 200 grid.
+// The map is 320 by 200. Streets run along StreetsX and StreetsY, and the
+// store is on the corner where the middle streets cross. Each house is on
+// a block, and its door is on the street next to it.
 var (
-	Store  = [2]float64{160, 100}
-	Houses = [][2]float64{
-		{40, 30}, {105, 30}, {210, 26}, {280, 40}, {48, 100}, {255, 100},
-		{30, 172}, {100, 182}, {200, 172}, {290, 160}, {120, 70}, {200, 132},
+	StreetsX = []float64{20, 90, 160, 230, 300}
+	StreetsY = []float64{20, 100, 180}
+	Store    = [2]float64{160, 100}
+	Houses   = []House{
+		{Lot: [2]float64{50, 34}, Door: [2]float64{50, 20}},
+		{Lot: [2]float64{128, 34}, Door: [2]float64{128, 20}},
+		{Lot: [2]float64{200, 34}, Door: [2]float64{200, 20}},
+		{Lot: [2]float64{265, 86}, Door: [2]float64{265, 100}},
+		{Lot: [2]float64{34, 62}, Door: [2]float64{20, 62}},
+		{Lot: [2]float64{60, 114}, Door: [2]float64{60, 100}},
+		{Lot: [2]float64{130, 86}, Door: [2]float64{130, 100}},
+		{Lot: [2]float64{262, 114}, Door: [2]float64{262, 100}},
+		{Lot: [2]float64{186, 166}, Door: [2]float64{186, 180}},
+		{Lot: [2]float64{116, 166}, Door: [2]float64{116, 180}},
+		{Lot: [2]float64{286, 150}, Door: [2]float64{300, 150}},
+		{Lot: [2]float64{55, 166}, Door: [2]float64{55, 180}},
 	}
 )
+
+type House struct {
+	Lot, Door [2]float64
+}
+
+// Route is the drive from the store to the house's door along the
+// streets: along the store's street that crosses the door's street, then
+// along the door's street.
+func Route(house int) [][2]float64 {
+	door := Houses[house%len(Houses)].Door
+	turn := [2]float64{door[0], Store[1]}
+	if slices.Contains(StreetsY, door[1]) {
+		turn = [2]float64{Store[0], door[1]}
+	}
+	return [][2]float64{Store, turn, door}
+}
+
+// Along is the point a fraction f of the way along the route.
+func Along(route [][2]float64, f float64) [2]float64 {
+	total := 0.0
+	for i := 1; i < len(route); i++ {
+		total += math.Hypot(route[i][0]-route[i-1][0], route[i][1]-route[i-1][1])
+	}
+	left := total * min(max(f, 0), 1)
+	for i := 1; i < len(route); i++ {
+		a, b := route[i-1], route[i]
+		n := math.Hypot(b[0]-a[0], b[1]-a[1])
+		if left <= n && n > 0 {
+			return [2]float64{a[0] + (b[0]-a[0])*left/n, a[1] + (b[1]-a[1])*left/n}
+		}
+		left -= n
+	}
+	return route[len(route)-1]
+}
 
 func Open(ctx context.Context) (int, error) {
 	return model.Query[models.Order]().WhereNe("status", models.Delivered).Count(ctx)
@@ -48,22 +97,23 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 	if open >= MaxOpen {
 		return models.Order{}, ErrFull
 	}
-	cents := p.Cents
-	quote, err := laravelnats.Request[QuoteReply](ctx, SubjectQuote, QuoteRequest{Pizza: p.Slug, Cents: p.Cents})
+	house := rand.IntN(len(Houses))
+	quote, err := laravelnats.Request[Quote](ctx, SubjectQuote, QuoteRequest{Pizza: p.Slug, Cents: p.Cents, House: house})
 	if err != nil {
 		slog.WarnContext(ctx, "no price quote, using the menu price", "error", err)
-	} else {
-		cents = quote.Cents
+		quote = Quote{Pizza: p.Cents, Delivery: DeliveryFee(house)}
+		quote.Cents = quote.Pizza + quote.Delivery
 	}
 	order := models.Order{
 		GuestID: g.ID, GuestName: g.Name, Pizza: p.Slug, PizzaName: p.Name,
-		Cents: cents, Status: models.Waiting, House: int64(rand.IntN(len(Houses))),
+		Cents: quote.Cents, PizzaCents: quote.Pizza, SurchargeCents: quote.Surcharge, DeliveryCents: quote.Delivery,
+		Status: models.Waiting, House: int64(house),
 	}
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Create(ctx, &order); err != nil {
 			return err
 		}
-		if err := event.Dispatch(ctx, OrderPlaced{OrderID: order.ID, Pizza: p.Name, Guest: g.Name, Cents: cents}); err != nil {
+		if err := event.Dispatch(ctx, OrderPlaced{OrderID: order.ID, Pizza: p.Name, Guest: g.Name, Quote: quote}); err != nil {
 			return err
 		}
 		if err := event.Dispatch(ctx, OrderChanged{OrderID: order.ID, Status: order.Status}); err != nil {
@@ -78,19 +128,58 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 	return order, err
 }
 
-// Price answers quote requests. A busy kitchen costs more.
-func Price(ctx context.Context, req QuoteRequest) (QuoteReply, error) {
+// PlaceOrder places a guest's order from the queue. The order form
+// dispatches it with the form's deduplication ID, so the queue's stream
+// drops a second click on the same form.
+type PlaceOrder struct {
+	GuestID   string `json:"guest_id"`
+	GuestName string `json:"guest_name"`
+	Pizza     string `json:"pizza"`
+}
+
+func (PlaceOrder) JobName() string { return "pizza.place-order" }
+
+func (j PlaceOrder) Handle(ctx context.Context) error {
+	g := &Guest{ID: j.GuestID, Name: j.GuestName}
+	p, ok, err := Find(ctx, g, j.Pizza)
+	if err != nil || !ok {
+		return err
+	}
+	_, err = Place(ctx, g, p)
+	if errors.Is(err, ErrFull) {
+		slog.WarnContext(ctx, "the store is full, so the order is dropped", "guest", g.Name)
+		return nil
+	}
+	return err
+}
+
+// Price answers quote requests. A busy kitchen adds 10% to the pizza,
+// and the delivery fee grows with the drive.
+func Price(ctx context.Context, req QuoteRequest) (Quote, error) {
 	if req.Cents <= 0 {
-		return QuoteReply{}, laravelnats.Reject(errors.New("a pizza needs a price"))
+		return Quote{}, laravelnats.Reject(errors.New("a pizza needs a price"))
 	}
 	open, err := Open(ctx)
 	if err != nil {
-		return QuoteReply{}, err
+		return Quote{}, err
 	}
+	q := Quote{Pizza: req.Cents, Delivery: DeliveryFee(req.House), Note: "menu price"}
 	if open >= 5 {
-		return QuoteReply{Cents: req.Cents * 11 / 10, Note: fmt.Sprintf("busy kitchen: %d open orders, +10%%", open)}, nil
+		q.Surcharge = req.Cents / 10
+		q.Note = fmt.Sprintf("busy kitchen: %d open orders, +10%%", open)
 	}
-	return QuoteReply{Cents: req.Cents, Note: "menu price"}, nil
+	q.Cents = q.Pizza + q.Surcharge + q.Delivery
+	return q, nil
+}
+
+// DeliveryFee is $2.50, plus 10 cents for each 10 steps of the drive.
+func DeliveryFee(house int) int64 {
+	route := Route(house)
+	length := 0.0
+	for i := 1; i < len(route); i++ {
+		length += math.Hypot(route[i][0]-route[i-1][0], route[i][1]-route[i-1][1])
+	}
+	return 250 + int64(math.Round(length/10))*10
 }
 
 func KitchenToken(id int64) workflow.Token[string] {

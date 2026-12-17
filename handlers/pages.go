@@ -7,9 +7,12 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
+	"go.laravel.com/cache"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"go.laravel.com/rate"
 	"go.laravel.com/web"
 	"go.laravel.com/workflow"
@@ -36,7 +39,11 @@ func board(ctx context.Context) (views.Board, error) {
 	if err != nil {
 		return views.Board{}, err
 	}
-	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Lanes: []views.Lane{
+	till, err := pizza.TillTotals(ctx)
+	if err != nil {
+		return views.Board{}, err
+	}
+	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Lanes: []views.Lane{
 		{Title: "Waiting for kitchen"}, {Title: "In the oven"}, {Title: "Ready for a driver"}, {Title: "On the road"},
 	}}
 	lane := map[string]int{models.Waiting: 0, models.Baking: 1, models.Ready: 2, models.Delivering: 3}
@@ -78,20 +85,51 @@ func Place(r *web.Request) *web.Response {
 	if !ok {
 		return web.Back().With("status", "That pizza isn't on your menu.")
 	}
-	if _, err := rate.Attempt(r, "order:"+g.ID, guestLimit); err != nil {
-		return limited(err)
+	nonce := r.FormValue("nonce")
+	if len(nonce) != 16 {
+		return web.Back().With("status", "The page expired. Please try again.")
 	}
-	if _, err := rate.Attempt(r, "order-ip:"+r.IP(), ipLimit); err != nil {
-		return limited(err)
-	}
-	order, err := pizza.Place(r, g, p)
-	if errors.Is(err, pizza.ErrFull) {
-		return web.Back().With("status", "The kitchen is full. Try again in a minute.")
-	}
+	formID := "order-" + g.ID + "-" + nonce
+	// A repeat of a form skips the rate limits, so a double-click counts
+	// once. The queue then drops the repeat by its deduplication ID.
+	first, err := cache.Add(r, "form:"+formID, true, 5*time.Minute)
 	if err != nil {
 		return web.Fail(err)
 	}
-	return web.Back().With("status", "Order #"+strconv.FormatInt(order.ID, 10)+" placed at "+money(order.Cents)+". It's waiting for a cook.")
+	if first {
+		if res := limit(r, g, formID); res != nil {
+			return res
+		}
+	}
+	open, err := pizza.Open(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if open >= pizza.MaxOpen {
+		return web.Back().With("status", "The kitchen is full. Try again in a minute.")
+	}
+	job := pizza.PlaceOrder{GuestID: g.ID, GuestName: g.Name, Pizza: p.Slug}
+	if _, err := queue.DeduplicationID(formID).Dispatch(r, job); err != nil {
+		return web.Fail(err)
+	}
+	return web.Back().With("status", "Your "+p.Name+" is on its way to the counter.")
+}
+
+// limit counts the order against the guest's and the IP's limits. When a
+// limit stops it, it forgets the form, so sending the form again counts
+// again instead of passing as a repeat.
+func limit(r *web.Request, g *pizza.Guest, formID string) *web.Response {
+	_, err := rate.Attempt(r, "order:"+g.ID, guestLimit)
+	if err == nil {
+		_, err = rate.Attempt(r, "order-ip:"+r.IP(), ipLimit)
+	}
+	if err == nil {
+		return nil
+	}
+	if forgetErr := cache.Forget(r, "form:"+formID); forgetErr != nil {
+		return web.Fail(forgetErr)
+	}
+	return limited(err)
 }
 
 func limited(err error) *web.Response {
@@ -99,10 +137,6 @@ func limited(err error) *web.Response {
 		return web.Back().With("status", "Slow down. You can order again in "+strconv.Itoa(int(tooMany.RetryAfter.Seconds())+1)+" seconds.")
 	}
 	return web.Fail(err)
-}
-
-func money(cents int64) string {
-	return "$" + strconv.FormatInt(cents/100, 10) + "." + strconv.FormatInt(cents%100/10, 10) + strconv.FormatInt(cents%10, 10)
 }
 
 func Kitchen(r *web.Request) *web.Response {

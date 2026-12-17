@@ -94,14 +94,11 @@ func (d Deliver) drive(driver string) func(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		house := Houses[int(order.House)%len(Houses)]
+		route := Route(int(order.House))
 		steps := int(DriveFor / time.Second)
 		for i := 0; i <= steps; i++ {
-			f := float64(i) / float64(steps)
-			loc := Location{
-				OrderID: d.OrderID, Driver: driver, House: int(order.House),
-				X: Store[0] + (house[0]-Store[0])*f, Y: Store[1] + (house[1]-Store[1])*f,
-			}
+			at := Along(route, float64(i)/float64(steps))
+			loc := Location{OrderID: d.OrderID, Driver: driver, House: int(order.House), X: at[0], Y: at[1]}
 			if err := laravelnats.Publish(ctx, SubjectLocation, loc); err != nil {
 				return err
 			}
