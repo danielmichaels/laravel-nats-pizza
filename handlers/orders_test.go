@@ -1,0 +1,54 @@
+package handlers_test
+
+import (
+	"net/url"
+	"strconv"
+	"testing"
+
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+
+	"github.com/danielmichaels/laravel-nats-pizza/bootstrap"
+	"github.com/danielmichaels/laravel-nats-pizza/models"
+)
+
+func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
+	guest := laraveltest.New(t, bootstrap.Options(),
+		laraveltest.Env(map[string]string{
+			"DATABASE_URL":     "sqlite:database.sqlite",
+			"CACHE_STORE":      "memory",
+			"FEATURE_STORE":    "memory",
+			"QUEUE_CONNECTION": "sync",
+			"SESSION_DRIVER":   "memory",
+		}),
+		laraveltest.RefreshDatabase,
+	)
+
+	guest.From("/").Post("/order", url.Values{"pizza": {"margherita"}, "nonce": {"0123456789abcdef"}}).
+		AssertRedirect("/").
+		AssertSee("Your Margherita is on its way to the counter.")
+
+	order, err := model.Query[models.Order]().First(guest.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Pizza != "margherita" || order.Status != models.Waiting {
+		t.Fatalf("placed %s with status %s, want a waiting margherita", order.Pizza, order.Status)
+	}
+	guest.Get("/").AssertSessionHas("guest_id", order.GuestID)
+
+	id := strconv.FormatInt(order.ID, 10)
+	guest.Get("/orders/" + strconv.FormatInt(order.ID+1, 10)).AssertNotFound()
+
+	cook := guest.NewBrowser()
+	cook.From("/").Post("/kitchen/"+id, nil).AssertSee("Ticket #" + id + " is yours.")
+	guest.NewBrowser().From("/").Post("/kitchen/"+id, nil).AssertSee("Someone else took ticket #" + id + ".")
+
+	guest.Refresh(&order)
+	if order.Status != models.Baking || order.CookName == "" {
+		t.Errorf("after the claims the order is %s for cook %q, want baking for the first cook", order.Status, order.CookName)
+	}
+
+	cook.From("/").Post("/orders/"+id+"/rating", url.Values{"rating": {"5"}}).AssertForbidden()
+	guest.From("/").Post("/orders/"+id+"/rating", url.Values{"rating": {"9"}}).AssertSee("Pick one to five stars.")
+}
