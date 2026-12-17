@@ -20,3 +20,33 @@ Laravel features translate into real NATS operations.
   work across viewers where possible. A single shared `>` subscription is a
   valid choice for this demo. Avoid removing useful examples solely to cut
   load. Keep personalised data and form tokens specific to each viewer.
+
+## Skills
+
+Load the relevant skill under `.agents/skills/` when working on these areas.
+They come unchanged from the Laravel for Go starter kit
+(github.com/laravel/go, branch `0.x`):
+
+- `writing-laravel-go-apps` — Locating version-matched framework docs,
+  application structure, handlers, and Go style.
+- `database-and-models` — Models, queries, relationships, migrations, and
+  factories.
+- `validation-and-input` — Request bodies, query structs, and validation
+  rules.
+- `auth-and-authorization` — Authentication, policies, and permission checks.
+- `queues-and-workflows` — Queued jobs, durable workflows, events, listeners,
+  and scheduled tasks.
+- `testing-laravel-go-apps` — Tests, fakes, and testing jobs and scheduled
+  code directly.
+- `upgrading-laravel-go` — Upgrading `go.laravel.com` with the bundled
+  `docs/upgrade.md`.
+
+This app is smaller than the starter kit. Where the skills name a different
+layout, follow the existing code:
+
+- Store logic, jobs, workflows, events, and listeners live in `pizza/`, and
+  `bootstrap/app.go` registers them. There are no `actions/`, `jobs/`, or
+  `services/` packages.
+- Pages are Templ components in `views/` with Datastar over SSE, not Inertia.
+- There are no accounts. Visitors are generated guests, kept in the session.
+- Tests sit next to the code they test, such as `handlers/wire_test.go`.
