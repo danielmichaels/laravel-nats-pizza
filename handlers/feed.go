@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ var feed struct {
 type broadcast struct {
 	clients map[chan batch]struct{}
 	cancel  context.CancelFunc
+	evicted int
 }
 
 type batch struct {
@@ -67,11 +69,13 @@ func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
 		b = &broadcast{clients: make(map[chan batch]struct{}), cancel: cancel}
 		feed.current = b
 		boards.invalidate()
+		slog.Info("live feed started")
 		go func() {
+			defer slog.Info("live feed stopped")
 			defer sub.Unsubscribe()
 			defer watcher.Stop()
 			defer b.shutdown()
-			b.run(ctx, msgs, watcher.Updates())
+			b.run(ctx, sub, msgs, watcher.Updates())
 		}()
 	}
 	ch := make(chan batch, 8)
@@ -110,6 +114,7 @@ func (b *broadcast) send(v batch) {
 			// A stalled viewer can reconnect and get a fresh snapshot.
 			close(ch)
 			delete(b.clients, ch)
+			b.evicted++
 		}
 	}
 	if len(b.clients) == 0 && feed.current == b {
@@ -123,11 +128,13 @@ var errFeedClosed = errors.New("live feed interrupted")
 // IDs survive navigation because the browser retains the wire across pages.
 var rowIDs atomic.Int64
 
-func (b *broadcast) run(ctx context.Context, msgs <-chan *nats.Msg, updates <-chan jetstream.KeyValueEntry) {
+func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan *nats.Msg, updates <-chan jetstream.KeyValueEntry) {
 	flush := time.NewTicker(200 * time.Millisecond)
 	defer flush.Stop()
 	second := time.NewTicker(time.Second)
 	defer second.Stop()
+	report := time.NewTicker(time.Minute)
+	defer report.Stop()
 	online := pizza.Online{}
 	var list []pizza.Presence
 	presenceDirty := true
@@ -230,8 +237,23 @@ func (b *broadcast) run(ctx context.Context, msgs <-chan *nats.Msg, updates <-ch
 			}
 			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty}})
 			presenceDirty = false
+		case <-report.C:
+			b.report(sub)
 		}
 	}
+}
+
+// report logs counts that explain lost streams and slow pages, without
+// payloads or guest IDs.
+func (b *broadcast) report(sub *nats.Subscription) {
+	feed.Lock()
+	viewers, evicted := len(b.clients), b.evicted
+	b.evicted = 0
+	feed.Unlock()
+	dropped, _ := sub.Dropped()
+	loads, slowest := boards.stats()
+	slog.Info("live feed", "viewers", viewers, "evicted", evicted, "nats_dropped", dropped,
+		"board_loads", loads, "board_load_max_ms", slowest.Milliseconds())
 }
 
 func (b *broadcast) flush(rows []views.WireMsg) bool {
