@@ -15,6 +15,15 @@ rm -rf storage/nats database.sqlite database.sqlite-*
 "$APP" nats:listen &
 "$APP" schedule:work &
 
-trap 'kill 0' TERM INT
-wait -n
-kill 0
+# stop signals only the four processes and waits for them to finish
+# their work. Signalling the whole group would signal this script too.
+stop() {
+	trap - TERM INT
+	kill -TERM $(jobs -p) 2>/dev/null || true
+	wait || true
+}
+trap 'stop; exit 143' TERM INT
+status=0
+wait -n || status=$?
+stop
+exit "$status"

@@ -1,7 +1,12 @@
 # One always-on machine runs the whole store, with no volume: every start
 # is a fresh store. Deploy with: fly deploy --ha=false
 app = "laravel-nats-pizza"
-primary_region = "syd"
+primary_region = "iad"
+
+# start.sh stops the four processes on SIGTERM, and the server waits up to
+# 20 seconds for open requests.
+kill_signal = "SIGTERM"
+kill_timeout = "25s"
 
 [env]
   APP_NAME = "pizza"
@@ -26,4 +31,4 @@ primary_region = "syd"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  memory = "256mb"
