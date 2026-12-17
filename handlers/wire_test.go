@@ -8,7 +8,7 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
 
-const pollSubject = "$KV.LARAVEL_CACHE.stats=3Adelivered"
+const pollSubject = "$KV.LARAVEL_CACHE.pizza.stats.delivered"
 
 func TestStoreMessagesSurviveABurstOfPolling(t *testing.T) {
 	var feed wireFeed

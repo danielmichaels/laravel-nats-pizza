@@ -198,21 +198,22 @@ func DeliveryFee(house int) int64 {
 }
 
 func KitchenToken(id int64) workflow.Token[string] {
-	return workflow.Token[string](fmt.Sprintf("pizza.orders.%d.kitchen", id))
+	return workflow.Token[string](fmt.Sprintf("orders.%d.kitchen", id))
 }
 
 func DriverToken(id int64) workflow.Token[string] {
-	return workflow.Token[string](fmt.Sprintf("pizza.orders.%d.driver", id))
+	return workflow.Token[string](fmt.Sprintf("orders.%d.driver", id))
 }
 
 func RatingToken(id int64) workflow.Token[int64] {
-	return workflow.Token[int64](fmt.Sprintf("pizza.orders.%d.rating", id))
+	return workflow.Token[int64](fmt.Sprintf("orders.%d.rating", id))
 }
 
 // Claim gives the token's run the value, once. The cache lock stops two
-// cooks or two drivers who click at the same time.
+// cooks or two drivers who click at the same time. Its key, such as
+// claim.orders.1.kitchen, lets a wildcard match every claim on an order.
 func Claim[T any](ctx context.Context, token workflow.Token[T], value T) (bool, error) {
-	lock := cache.Lock("claim:"+string(token), 10*time.Minute)
+	lock := cache.Lock("claim."+string(token), 10*time.Minute)
 	got, err := lock.Acquire(ctx)
 	if err != nil || !got {
 		return false, err

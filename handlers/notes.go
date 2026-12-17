@@ -21,14 +21,14 @@ var queueNotes = []struct{ has, note string }{
 }
 
 var storeNotes = []struct{ has, note string }{
-	{"claim=3Apizza", "Only one person can claim this. Cache lock."},
-	{"_CACHE_LOCKS", "Keeps scheduled tasks and jobs from overlapping. Cache lock."},
+	{".claim.orders.", "Only one person can claim this. Cache lock."},
+	{"LARAVEL_LOCKS", "Keeps scheduled tasks and jobs from overlapping. Cache lock."},
 	{"LARAVEL_SESSIONS", "A visitor's session. Session store on JetStream KV."},
 	{"LARAVEL_FEATURES", "Who gets pineapple. Feature flags on JetStream KV."},
 	{"PIZZA_PRESENCE", "Which pages are open. A KV bucket whose keys expire."},
-	{"till=3A", "The day's takings. Cache counters on JetStream KV."},
-	{"stats=3A", "Deliveries and their times. Cache counters on JetStream KV."},
-	{"_menu", "The menu. Cached on JetStream KV."},
+	{".till.", "The day's takings. Cache counters on JetStream KV."},
+	{".stats.", "Deliveries and their times. Cache counters on JetStream KV."},
+	{".menu", "The menu. Cached on JetStream KV."},
 	{"queue-restart", "The queue worker checks whether to restart. Cache read."},
 	{"queues-paused", "The queue worker checks whether it is paused. Cache read."},
 	{"schedule-interrupt", "The scheduler checks whether to stop. Cache read."},
@@ -40,7 +40,7 @@ func noteOf(subject, payload string) string {
 		return note
 	}
 	if strings.HasPrefix(subject, "laravel.queues.") {
-		if strings.Contains(subject, ".delayed.") {
+		if strings.HasPrefix(subject, "laravel.queues.delayed.") {
 			return "Wakes an order's workflow later. Delayed job."
 		}
 		for _, n := range queueNotes {

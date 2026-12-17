@@ -9,8 +9,8 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Store part | laravel-nats feature |
 | --- | --- |
 | Each order is a workflow: wait for a cook, bake, wait for a driver, drive, wait for a rating | Durable workflows on the NATS queue (`orders.deliver`) |
-| A cook or driver claims an order | Workflow resume, guarded by a cache lock |
-| The oven timer and the bot that takes over after 30 seconds | Delayed jobs and timed waits |
+| A cook or driver claims an order | Workflow resume, guarded by a cache lock (`$KV.LARAVEL_LOCKS.pizza.claim.orders.<id>.kitchen`) |
+| The oven timer and the bot that takes over after 30 seconds | Delayed jobs and timed waits (`laravel.queues.delayed.default.<id>`) |
 | Receipts print once, even when a message arrives twice | Durable subscription and a job with a deduplication ID |
 | Delivered count and average delivery time | Durable subscription that replays from the start into cache counters |
 | Price quote when you order | Request and reply (`pizza.pricing.quote`) |
@@ -24,7 +24,7 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Who is online, on the Stats page | A KV bucket with a TTL, and a watcher |
 | The audit log | Queue group subscription with set concurrency |
 
-The pages update over Server-Sent Events with [Datastar](https://data-star.dev). The NATS wire shares one wildcard subscription across open pages. It shows store activity, including pricing requests and replies, alongside samples of infrastructure traffic such as cache and session operations. The counter includes messages skipped from the display. The wire redacts private identifiers, but this demo should only run on its own NATS account.
+The pages update over Server-Sent Events with [Datastar](https://data-star.dev). The NATS wire shares one wildcard subscription across open pages. It shows store activity, including pricing requests and replies, alongside samples of infrastructure traffic such as cache and session operations. The counter includes messages skipped from the display. Every cache key and lock is a subject token under `CACHE_PREFIX=pizza.`, so a wildcard such as `$KV.LARAVEL_LOCKS.pizza.claim.orders.1.*` matches every claim on order 1, and `laravel.queues.jobs.>` matches every ready job. The wire redacts private identifiers, but this demo should only run on its own NATS account.
 
 ## Run it locally
 

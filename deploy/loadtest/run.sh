@@ -24,7 +24,7 @@ sudo systemd-run --quiet --scope --unit="$UNIT" -p CPUQuota="$CPU" -p MemoryMax=
 	APP_KEY="$KEY" APP_ENV=production APP_DEBUG=false \
 	SERVER_HOST=127.0.0.1 SERVER_PORT="$PORT" APP_URL="http://127.0.0.1:$PORT" \
 	NATS_EMBEDDED_PORT="$NATS_PORT" DATABASE_URL=sqlite:database.sqlite \
-	QUEUE_CONNECTION=nats CACHE_STORE=nats SESSION_DRIVER=nats \
+	QUEUE_CONNECTION=nats CACHE_STORE=nats CACHE_PREFIX=pizza. SESSION_DRIVER=nats \
 	SESSION_ENCRYPT=true FEATURE_STORE=nats NATS_OUTBOX=true LOG_CHANNEL=stderr \
 	./start.sh >"$DIR/store.log" 2>&1 &
 trap 'sudo systemctl stop "$UNIT.scope" 2>/dev/null || true' EXIT

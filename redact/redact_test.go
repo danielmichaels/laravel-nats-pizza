@@ -12,8 +12,8 @@ func TestString(t *testing.T) {
 	}{
 		{`{"job":"pizza.place-order","data":{"guest_id":"8ecf655a764ce649","pizza":"margherita"}}`, []string{"8ecf655a764ce649"}},
 		{`$KV.LARAVEL_SESSIONS.S5KX0NY2sE1Hy2xNwXcTyo2oLX5Z3obelJ4zBg19`, []string{"S5KX0NY2sE1Hy2xNwXcTyo2oLX5Z3obelJ4zBg19"}},
-		{`$KV.LARAVEL_CACHE.pizza_cache_rate_limit=3Acc89a6cbbc95e736bd7c0a41236e6a2c`, []string{"cc89a6cbbc95e736bd7c0a41236e6a2c"}},
-		{`$KV.LARAVEL_FEATURES.pineapple.Guest=7C2c53d2f91b7f5319`, []string{"2c53d2f91b7f5319"}},
+		{`$KV.LARAVEL_CACHE.pizza.rate_limit=3Acc89a6cbbc95e736bd7c0a41236e6a2c`, []string{"cc89a6cbbc95e736bd7c0a41236e6a2c"}},
+		{`$KV.LARAVEL_FEATURES.pineapple.Guest.2c53d2f91b7f5319`, []string{"2c53d2f91b7f5319"}},
 		{`order-ip:203.0.113.7`, []string{"203.0.113.7"}},
 		{`host x.203.0.113.7 and fdaa:0:1:a7b:1::2`, []string{"203.0.113.7", "fdaa:0:1:a7b:1::2"}},
 	} {
@@ -31,7 +31,7 @@ func TestString(t *testing.T) {
 	for _, keep := range []string{
 		`$JS.ACK.LARAVEL_QUEUES.default.1.12.8.1797502603609191382.0`,
 		`{"run":"01a28381-06ff-7e4d-ab71-22e68a872660","at":"2026-12-17T10:16:37.589Z"}`,
-		`$KV.LARAVEL_CACHE_LOCKS.pizza_cache_claim=3Apizza=2Eorders=2E1=2Ekitchen`,
+		`$KV.LARAVEL_LOCKS.pizza.claim.orders.1.kitchen`,
 		`{"host":"127.0.0.1"}`,
 	} {
 		if out := String(keep); out != keep {
