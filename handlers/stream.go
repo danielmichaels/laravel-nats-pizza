@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +38,13 @@ type openStream struct {
 // Leave stops the guest's stream with the connection ID. Pages send it
 // when they close or navigate away.
 func Leave(r *web.Request) *web.Response {
-	conn := r.FormValue("conn")
+	form, err := r.Bind[struct {
+		Conn string `json:"conn"`
+	}]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	conn := form.Conn
 	if s, ok := streams.Load(conn); ok && s.(openStream).guest == pizza.GuestOf(r).ID {
 		if _, ok := streams.LoadAndDelete(conn); ok {
 			close(s.(openStream).stop)
@@ -48,19 +53,22 @@ func Leave(r *web.Request) *web.Response {
 	return web.NoContent()
 }
 
+type streamQuery struct {
+	Page  string `json:"page"`
+	Order int64  `json:"order"`
+}
+
 // Stream keeps the personalised parts of each page separate from the shared feed.
 func Stream(r *web.Request) *web.Response {
-	q := r.URL.Query()
-	page := q.Get("page")
-	var orderID int64
-	switch page {
-	case "store", "stats":
-	case "run":
-		id, err := strconv.ParseInt(q.Get("order"), 10, 64)
-		if err != nil || id <= 0 {
-			return web.Abort(http.StatusBadRequest)
-		}
-		orderID = id
+	q, err := r.Query[streamQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	page, orderID := q.Page, q.Order
+	switch {
+	case page == "store", page == "stats":
+		orderID = 0
+	case page == "run" && orderID > 0:
 	default:
 		return web.Abort(http.StatusBadRequest)
 	}

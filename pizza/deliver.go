@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
@@ -120,7 +121,7 @@ func (d Deliver) handOver(driver string) func(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		now := time.Now()
+		now := date.Now(ctx)
 		return db.Transaction(ctx, func(ctx context.Context) error {
 			if err := setStatus(ctx, d.OrderID, models.Delivered, db.Values{"delivered_at": now}); err != nil {
 				return err

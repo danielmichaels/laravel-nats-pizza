@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"go.laravel.com/cache"
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 	"go.laravel.com/rate"
@@ -88,20 +87,28 @@ var (
 	ipLimit    = rate.PerMinute(10)
 )
 
+type orderForm struct {
+	Pizza string `json:"pizza"`
+	Nonce string `json:"nonce"`
+}
+
 func Place(r *web.Request) *web.Response {
+	form, err := r.Bind[orderForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
 	g := pizza.GuestOf(r)
-	p, ok, err := pizza.Find(r, g, r.FormValue("pizza"))
+	p, ok, err := pizza.Find(r, g, form.Pizza)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if !ok {
 		return web.Back().With("status", "That pizza isn't on your menu.")
 	}
-	nonce := r.FormValue("nonce")
-	if len(nonce) != 16 {
+	if len(form.Nonce) != 16 {
 		return web.Back().With("status", "The page expired. Please try again.")
 	}
-	formID := "order-" + g.ID + "-" + nonce
+	formID := "order-" + g.ID + "-" + form.Nonce
 	// A repeat of a form skips the rate limits, so a double-click counts
 	// once. The queue then drops the repeat by its deduplication ID.
 	first, err := cache.Add(r, "form."+formID, true, 5*time.Minute)
@@ -152,9 +159,9 @@ func limited(err error) *web.Response {
 }
 
 func Accept(r *web.Request) *web.Response {
-	order, res := find(r)
-	if res != nil {
-		return res
+	order, err := model.FromRoute[models.Order](r)
+	if err != nil {
+		return web.Fail(err)
 	}
 	ok, err := pizza.Claim(r, pizza.KitchenToken(order.ID), pizza.GuestOf(r).Name)
 	if err != nil {
@@ -167,9 +174,9 @@ func Accept(r *web.Request) *web.Response {
 }
 
 func ClaimDelivery(r *web.Request) *web.Response {
-	order, res := find(r)
-	if res != nil {
-		return res
+	order, err := model.FromRoute[models.Order](r)
+	if err != nil {
+		return web.Fail(err)
 	}
 	ok, err := pizza.Claim(r, pizza.DriverToken(order.ID), pizza.GuestOf(r).Name)
 	if err != nil {
@@ -181,32 +188,36 @@ func ClaimDelivery(r *web.Request) *web.Response {
 	return web.Back().With("status", "It's yours. Order #"+strconv.FormatInt(order.ID, 10)+" leaves now.")
 }
 
+type ratingForm struct {
+	Rating int64 `json:"rating"`
+}
+
 func Rate(r *web.Request) *web.Response {
-	order, res := find(r)
-	if res != nil {
-		return res
+	order, err := model.FromRoute[models.Order](r)
+	if err != nil {
+		return web.Fail(err)
 	}
 	if order.GuestID != pizza.GuestOf(r).ID {
 		return web.Abort(http.StatusForbidden)
 	}
-	n, err := strconv.ParseInt(r.FormValue("rating"), 10, 64)
-	if err != nil || n < 1 || n > 5 {
+	form, err := r.Bind[ratingForm]()
+	if err != nil || form.Rating < 1 || form.Rating > 5 {
 		return web.Back().With("status", "Pick one to five stars.")
 	}
-	ok, err := pizza.Claim(r, pizza.RatingToken(order.ID), n)
+	ok, err := pizza.Claim(r, pizza.RatingToken(order.ID), form.Rating)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if !ok {
 		return web.Back().With("status", "Too late to rate that one.")
 	}
-	return web.Back().With("status", "Thanks for the "+strconv.FormatInt(n, 10)+" stars.")
+	return web.Back().With("status", "Thanks for the "+strconv.FormatInt(form.Rating, 10)+" stars.")
 }
 
 func Order(r *web.Request) *web.Response {
-	order, res := find(r)
-	if res != nil {
-		return res
+	order, err := model.FromRoute[models.Order](r)
+	if err != nil {
+		return web.Fail(err)
 	}
 	run, found, err := runOf(r, order)
 	if err != nil {
@@ -220,19 +231,4 @@ func runOf(ctx context.Context, o models.Order) (workflow.RunInfo, bool, error) 
 		return workflow.RunInfo{}, false, nil
 	}
 	return workflow.Find(ctx, workflow.RunID(o.RunID))
-}
-
-func find(r *web.Request) (models.Order, *web.Response) {
-	id, err := r.PathInt("order")
-	if err != nil {
-		return models.Order{}, web.Abort(http.StatusNotFound)
-	}
-	order, err := model.Find[models.Order](r, id)
-	if db.IsNotFound(err) {
-		return order, web.Abort(http.StatusNotFound)
-	}
-	if err != nil {
-		return order, web.Fail(err)
-	}
-	return order, nil
 }

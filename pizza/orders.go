@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
@@ -228,7 +229,7 @@ func Claim[T any](ctx context.Context, token workflow.Token[T], value T) (bool, 
 
 func setStatus(ctx context.Context, id int64, status string, values db.Values) error {
 	values["status"] = status
-	values["updated_at"] = time.Now()
+	values["updated_at"] = date.Now(ctx)
 	if _, err := db.Table("orders").WhereEq("id", id).Update(ctx, values); err != nil {
 		return err
 	}

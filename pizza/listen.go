@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/queue"
 
@@ -38,7 +39,7 @@ type PrintReceipt struct {
 func (PrintReceipt) JobName() string { return "pizza.print-receipt" }
 
 func (j PrintReceipt) Handle(ctx context.Context) error {
-	_, err := db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_at").Update(ctx, db.Values{"receipt_at": time.Now()})
+	_, err := db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_at").Update(ctx, db.Values{"receipt_at": date.Now(ctx)})
 	return err
 }
 
