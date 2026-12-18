@@ -66,7 +66,7 @@ func MenuFor(ctx context.Context, g *Guest) ([]Pizza, error) {
 	if err != nil {
 		return nil, err
 	}
-	var shown []Pizza
+	shown := make([]Pizza, 0, len(all))
 	for _, p := range all {
 		if !p.Pineapple || pineapple {
 			shown = append(shown, p)

@@ -3,11 +3,10 @@
 package handlers
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"net/http"
-	"slices"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -46,20 +45,15 @@ func Stats(r *web.Request) *web.Response {
 const recentDeliveries = 50
 
 func loadBoard(ctx context.Context) (views.Board, error) {
-	open, err := model.Query[models.Order]().WhereNe("status", models.Delivered).OrderBy("updated_at").Get(ctx)
+	open, err := pizza.OpenOrders().OrderBy("updated_at").OrderBy("id").Get(ctx)
 	if err != nil {
 		return views.Board{}, err
 	}
-	recent, err := model.Query[models.Order]().WhereEq("status", models.Delivered).OrderByDesc("id").Limit(recentDeliveries).Get(ctx)
+	recent, err := model.Query[models.Order]().WhereEq("status", models.Delivered).
+		OrderByDesc("delivered_at").OrderByDesc("id").Limit(recentDeliveries).Get(ctx)
 	if err != nil {
 		return views.Board{}, err
 	}
-	slices.SortFunc(recent, func(a, b models.Order) int {
-		if a.DeliveredAt == nil || b.DeliveredAt == nil {
-			return cmp.Compare(b.ID, a.ID)
-		}
-		return b.DeliveredAt.Compare(*a.DeliveredAt)
-	})
 	delivered, avg, err := pizza.Stats(ctx)
 	if err != nil {
 		return views.Board{}, err
@@ -83,6 +77,7 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 }
 
 var (
+	formNonce  = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	guestLimit = rate.PerMinute(3)
 	ipLimit    = rate.PerMinute(10)
 )
@@ -97,6 +92,9 @@ func Place(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if !formNonce.MatchString(form.Nonce) {
+		return web.Back().With("status", "The page expired. Please try again.")
+	}
 	g := pizza.GuestOf(r)
 	p, ok, err := pizza.Find(r, g, form.Pizza)
 	if err != nil {
@@ -105,50 +103,43 @@ func Place(r *web.Request) *web.Response {
 	if !ok {
 		return web.Back().With("status", "That pizza isn't on your menu.")
 	}
-	if len(form.Nonce) != 16 {
-		return web.Back().With("status", "The page expired. Please try again.")
-	}
 	formID := "order-" + g.ID + "-" + form.Nonce
-	// A repeat of a form skips the rate limits, so a double-click counts
-	// once. The queue then drops the repeat by its deduplication ID.
 	first, err := cache.Add(r, "form."+formID, true, 5*time.Minute)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if first {
-		if res := limit(r, g, formID); res != nil {
-			return res
+	if !first {
+		return web.Back().With("status", "That order was already submitted.")
+	}
+	if err := dispatchOrder(r, g, p, formID); err != nil {
+		if forgetErr := cache.Forget(r, "form."+formID); forgetErr != nil {
+			return web.Fail(errors.Join(err, forgetErr))
 		}
-	}
-	open, err := pizza.Open(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if open >= pizza.MaxOpen {
-		return web.Back().With("status", "The kitchen is full. Try again in a minute.")
-	}
-	job := pizza.PlaceOrder{GuestID: g.ID, GuestName: g.Name, Pizza: p.Slug}
-	if _, err := queue.DeduplicationID(formID).Dispatch(r, job); err != nil {
-		return web.Fail(err)
+		if errors.Is(err, pizza.ErrFull) {
+			return web.Back().With("status", "The kitchen is full. Try again in a minute.")
+		}
+		return limited(err)
 	}
 	return web.Back().With("status", "Your "+p.Name+" is on its way to the counter.")
 }
 
-// limit counts the order against the guest's and the IP's limits. When a
-// limit stops it, it forgets the form, so sending the form again counts
-// again instead of passing as a repeat.
-func limit(r *web.Request, g *pizza.Guest, formID string) *web.Response {
-	_, err := rate.Attempt(r, "order:"+g.ID, guestLimit)
-	if err == nil {
-		_, err = rate.Attempt(r, "order-ip:"+r.IP(), ipLimit)
+func dispatchOrder(r *web.Request, g *pizza.Guest, p pizza.Pizza, formID string) error {
+	if _, err := rate.Attempt(r, "order:"+g.ID, guestLimit); err != nil {
+		return err
 	}
-	if err == nil {
-		return nil
+	if _, err := rate.Attempt(r, "order-ip:"+r.IP(), ipLimit); err != nil {
+		return err
 	}
-	if forgetErr := cache.Forget(r, "form."+formID); forgetErr != nil {
-		return web.Fail(forgetErr)
+	open, err := pizza.Open(r)
+	if err != nil {
+		return err
 	}
-	return limited(err)
+	if open >= pizza.MaxOpen {
+		return pizza.ErrFull
+	}
+	job := pizza.PlaceOrder{GuestID: g.ID, GuestName: g.Name, Pizza: p.Slug, FormID: formID}
+	_, err = queue.DeduplicationID(formID).Dispatch(r, job)
+	return err
 }
 
 func limited(err error) *web.Response {

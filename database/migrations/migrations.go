@@ -13,6 +13,7 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000002_create_jobs_table", Run: queue.CreateTables},
 	{Name: "2026_12_17_000000_create_workflow_tables", Run: workflow.CreateTables},
 	{Name: "2026_12_17_000001_create_orders_table", Run: createOrdersTable},
+	{Name: "2026_12_18_000001_index_order_forms_and_deliveries", Run: indexOrders},
 }
 
 func createOrdersTable(ctx context.Context) error {
@@ -35,5 +36,12 @@ func createOrdersTable(ctx context.Context) error {
 		table.Timestamp("receipt_at").Nullable()
 		table.Timestamp("delivered_at").Nullable()
 		table.Timestamps()
+	})
+}
+
+func indexOrders(ctx context.Context) error {
+	return schema.Alter(ctx, "orders", func(table *schema.Blueprint) {
+		table.String("form_id").Nullable().Unique()
+		table.Index("status", "delivered_at", "id")
 	})
 }

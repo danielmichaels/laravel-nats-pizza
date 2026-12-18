@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/laraveltest"
@@ -38,5 +39,20 @@ func TestRingCountsEachOrderOnceUnderRepeatsAndConcurrency(t *testing.T) {
 	want := Till{Orders: 100, Pizzas: 100*1000 + 5050, Surcharges: 5050, Delivery: 100 * 300}
 	if got != want {
 		t.Fatalf("till = %+v, want %+v", got, want)
+	}
+}
+
+func TestDeliveryRetryKeepsCountAndAverageTogether(t *testing.T) {
+	ctx := laraveltest.New(t, laravel.Options{}, laraveltest.Env(map[string]string{
+		"CACHE_STORE": "memory", "SESSION_DRIVER": "memory", "FEATURE_STORE": "memory",
+		"QUEUE_CONNECTION": "sync", "DATABASE_URL": "",
+	})).Context()
+	for _, e := range []OrderDelivered{{OrderID: 1, Seconds: 10}, {OrderID: 2, Seconds: 20}, {OrderID: 1, Seconds: 10}} {
+		if err := countDelivery(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, avg, err := Stats(ctx); err != nil || n != 2 || avg != 15*time.Second {
+		t.Fatalf("got %d deliveries averaging %v, err=%v", n, avg, err)
 	}
 }

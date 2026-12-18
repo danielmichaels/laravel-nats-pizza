@@ -26,6 +26,8 @@ The store is open to anyone. There are no accounts and no free text: each visito
 
 The pages update over Server-Sent Events with [Datastar](https://data-star.dev). The NATS wire shares one wildcard subscription across open pages. It shows store activity, including pricing requests and replies, alongside samples of infrastructure traffic such as cache and session operations. The counter includes messages skipped from the display. Every cache key and lock is a subject token under `CACHE_PREFIX=pizza.`, so a wildcard such as `$KV.LARAVEL_LOCKS.pizza.claim.orders.1.*` matches every claim on order 1, and `laravel.queues.jobs.>` matches every ready job. The wire redacts private identifiers, but this demo should only run on its own NATS account.
 
+The order form reserves its ID for five minutes before checking rate limits. Only the first submission can dispatch a job. A unique database index also protects against worker redelivery after a commit. The till and delivery counters each remember recent order IDs for 15 minutes so a retry updates neither the count nor the totals twice. Replays beyond that window can count again.
+
 ## Run it locally
 
 You need Go 1.27.
@@ -54,5 +56,7 @@ fly tokens create deploy -a laravel-nats-pizza --expiry 8760h | gh secret set FL
 ```
 
 The deploy token works only for this app and lasts a year. Run **Deploy** from the Actions tab to deploy without a push, or `fly deploy --ha=false` from a checkout.
+
+Direct connections ignore forwarded headers by default. Set `TRUSTED_PROXY` to your reverse proxy’s IP address or CIDR if you run one. The Fly configuration trusts the immediate proxy with `*`, so keep port 8000 behind the Fly proxy to protect IP rate limits.
 
 Keep it on one machine. The embedded NATS server and SQLite live on that machine.

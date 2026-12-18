@@ -60,9 +60,11 @@ func (f *wireFeed) repeatsCheck(m *nats.Msg) bool {
 		delete(f.hidden, m.Subject)
 		return true
 	}
+	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") {
+		return false
+	}
 	key := string(m.Data)
-	if !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.") ||
-		!strings.Contains(key, ".=laravel.queue") && !strings.Contains(key, ".=laravel.schedule-interrupt") {
+	if !strings.Contains(key, ".=laravel.queue") && !strings.Contains(key, ".=laravel.schedule-interrupt") {
 		return false
 	}
 	if f.checks == nil {
@@ -78,6 +80,11 @@ func (f *wireFeed) repeatsCheck(m *nats.Msg) bool {
 
 func (f *wireFeed) reset() {
 	f.polled = 0
+	for key, start := range f.checks {
+		if time.Since(start) >= workerCheckEvery {
+			delete(f.checks, key)
+		}
+	}
 	for reply, start := range f.hidden {
 		if time.Since(start) > 5*time.Second {
 			delete(f.hidden, reply)
@@ -108,14 +115,20 @@ func wireRow(m *nats.Msg) (views.WireMsg, bool) {
 		return views.WireMsg{}, false
 	}
 	row := views.WireMsg{Time: time.Now().Format("15:04:05.000"), Kind: kindOf(s)}
-	data := string(m.Data)
-	if row.Kind == "reply" {
+	var data string
+	switch {
+	case privateValue(s):
+		data = "[private]"
+	case row.Kind == "reply":
+		data = string(m.Data)
 		if kv, ok := kvRead(m.Data); ok {
 			row.Kind, data = "kv", kv
 		}
+	default:
+		data = string(m.Data)
 	}
 	if len(data) > payloadMax {
-		data = data[:payloadMax] + "…"
+		data = "[large payload omitted]"
 	}
 	row.Note = noteOf(s, data)
 	row.Subject = redact.String(s)
@@ -160,14 +173,16 @@ func kvRead(data []byte) (string, bool) {
 	out := map[string]any{"key": m.Subject, "seq": m.Seq}
 	var hdrs []string
 	for _, line := range strings.Split(string(m.Hdrs), "\r\n") {
-		if line != "" && !strings.HasPrefix(line, "NATS/") {
+		if name, _, ok := strings.Cut(line, ":"); ok && publicHeader(name) {
 			hdrs = append(hdrs, line)
 		}
 	}
 	if len(hdrs) > 0 {
 		out["headers"] = hdrs
 	}
-	if json.Valid(m.Data) {
+	if privateValue(m.Subject) {
+		out["value"] = "[private]"
+	} else if json.Valid(m.Data) {
 		out["value"] = json.RawMessage(m.Data)
 	} else {
 		out["value"] = string(m.Data)
@@ -176,9 +191,25 @@ func kvRead(data []byte) (string, bool) {
 	return string(b), err == nil
 }
 
+func privateValue(subject string) bool {
+	return strings.HasPrefix(subject, "$KV.LARAVEL_SESSIONS.") || strings.HasPrefix(subject, "$KV.LARAVEL_LOCKS.")
+}
+
+func publicHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "nats-msg-id", "nats-schedule", "nats-schedule-target", "nats-expected-last-subject-sequence",
+		"nats-ttl", "nats-rollup", "kv-operation", "laravel-expires", "nats-service-error-code":
+		return true
+	}
+	return false
+}
+
 func headers(h nats.Header) string {
 	var lines []string
 	for k, vs := range h {
+		if !publicHeader(k) {
+			continue
+		}
 		for _, v := range vs {
 			lines = append(lines, k+": "+v)
 		}

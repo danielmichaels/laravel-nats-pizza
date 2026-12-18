@@ -45,6 +45,7 @@ func evictOld(n int64) func(*jetstream.StreamConfig) {
 }
 
 func Options() laravel.Options {
+	var trustedProxy string
 	return laravel.Options{
 		Packages: []laravel.Package{laravelnats.Install(func(cfg *laravelnats.Config) {
 			cfg.Subscriptions = pizza.Subscriptions
@@ -63,6 +64,7 @@ func Options() laravel.Options {
 			Health: "/up",
 		},
 		Configure: func(cfg *config.Config, env *config.Env) {
+			trustedProxy = env.String("TRUSTED_PROXY")
 			if Public != nil {
 				if err := publish(Public, cfg.App.PublicPath()); err != nil {
 					panic(err)
@@ -70,7 +72,9 @@ func Options() laravel.Options {
 			}
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			m.Proxies = []string{"*"}
+			if trustedProxy != "" {
+				m.Proxies = []string{trustedProxy}
+			}
 		},
 		LogHandler: func(next slog.Handler, env *config.Env) (slog.Handler, error) {
 			return redact.Handler(next), nil

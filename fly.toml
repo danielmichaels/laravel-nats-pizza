@@ -9,6 +9,7 @@ kill_signal = "SIGTERM"
 kill_timeout = "25s"
 
 [env]
+  TRUSTED_PROXY = "*"
   APP_NAME = "pizza"
   APP_URL = "https://laravel-nats-pizza.fly.dev"
 

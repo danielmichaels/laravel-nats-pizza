@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"encoding/base64"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/nats-io/nats.go"
@@ -8,7 +11,7 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
 
-const pollSubject = "$KV.LARAVEL_CACHE.pizza.stats.delivered"
+const pollSubject = "$KV.LARAVEL_CACHE.pizza.stats.totals"
 
 func TestStoreMessagesSurviveABurstOfPolling(t *testing.T) {
 	var feed wireFeed
@@ -71,5 +74,35 @@ func TestQuoteReplyBypassesPollingLimitOnce(t *testing.T) {
 	}
 	if _, ok := feed.take(reply); ok {
 		t.Fatal("inbox remained exempt from sampling")
+	}
+}
+
+func BenchmarkSampledOutPresence(b *testing.B) {
+	f := wireFeed{polled: pollingPerSecond}
+	m := &nats.Msg{Subject: "$KV.PIZZA_PRESENCE.tab", Data: []byte(`{"guest_id":"0123456789abcdef","page":"store","device":"phone","name":"Cheesy Onion"}`)}
+	for b.Loop() {
+		f.take(m)
+	}
+}
+
+func TestWireKeepsKVOperationsPrivate(t *testing.T) {
+	for _, subject := range []string{"$KV.LARAVEL_SESSIONS." + strings.Repeat("a", 40), "$KV.LARAVEL_LOCKS.pizza.claim.orders.1.kitchen"} {
+		write := &nats.Msg{Subject: subject, Data: []byte("secret"), Header: nats.Header{"Authorization": {"secret"}, "Laravel-Expires": {"123"}}}
+		read := &nats.Msg{Subject: "_INBOX.reply", Data: fmt.Appendf(nil, `{"message":{"subject":%q,"data":%q,"hdrs":%q}}`, subject,
+			base64.StdEncoding.EncodeToString(write.Data), base64.StdEncoding.EncodeToString([]byte("Authorization: secret\r\nLaravel-Expires: 123\r\n")))}
+		for _, msg := range []*nats.Msg{write, read} {
+			row, ok := wireRow(msg)
+			text := row.Subject + row.Headers + row.Payload
+			if !ok || row.Kind != "kv" || row.Note == "" || !strings.Contains(text, "Laravel-Expires") || strings.Contains(text, "secret") || strings.Contains(text, strings.Repeat("a", 40)) {
+				t.Errorf("unexpected public row %+v", row)
+			}
+		}
+	}
+}
+
+func TestWireDoesNotCutSecretsInHalf(t *testing.T) {
+	row, ok := wireRow(&nats.Msg{Subject: pizza.SubjectChanged, Data: []byte(strings.Repeat(" ", payloadMax-10) + "0123456789abcdef")})
+	if !ok || strings.Contains(row.Payload, "0123456789") {
+		t.Fatal("oversized message leaked part of an ID")
 	}
 }

@@ -11,12 +11,13 @@ const (
 )
 
 type Order struct {
-	ID        int64  `json:"id"`
-	GuestID   string `json:"guest_id"`
-	GuestName string `json:"guest_name"`
-	Pizza     string `json:"pizza"`
-	PizzaName string `json:"pizza_name"`
-	Cents     int64  `json:"cents"`
+	FormID    *string `json:"-"`
+	ID        int64   `json:"id"`
+	GuestID   string  `json:"guest_id"`
+	GuestName string  `json:"guest_name"`
+	Pizza     string  `json:"pizza"`
+	PizzaName string  `json:"pizza_name"`
+	Cents     int64   `json:"cents"`
 	// Cents is the total: the pizza, the busy kitchen surcharge, and the
 	// delivery fee.
 	PizzaCents     int64      `json:"pizza_cents" db:",default"`

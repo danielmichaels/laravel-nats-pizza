@@ -45,6 +45,7 @@ type load[T any] struct {
 	value     T
 	err       error
 	abandoned bool
+	current   bool
 }
 
 func (s *snapshot[T]) clock() time.Time {
@@ -91,21 +92,21 @@ func (s *snapshot[T]) get(ctx context.Context, fetch func(context.Context) (T, e
 			if l.abandoned {
 				continue
 			}
-			return l.value, l.err == nil, l.err
+			return l.value, l.current, l.err
 		}
 		l = &load[T]{done: make(chan struct{})}
 		s.loading = l
-		gen, old := s.gen, s.value
+		gen, old, loadedAt := s.gen, s.value, s.loadedAt
 		s.mu.Unlock()
 		s.run(ctx, l, gen, fetch)
 		if l.abandoned {
 			var zero T
 			return zero, false, ctx.Err()
 		}
-		if l.err != nil && usable {
+		if l.err != nil && usable && s.clock().Sub(loadedAt) < staleFor {
 			return old, false, nil
 		}
-		return l.value, l.err == nil, l.err
+		return l.value, l.current, l.err
 	}
 }
 
@@ -123,6 +124,7 @@ func (s *snapshot[T]) run(ctx context.Context, l *load[T], gen uint64, fetch fun
 	s.slowest = max(s.slowest, now.Sub(start))
 	switch {
 	case l.err == nil:
+		l.current = s.gen == gen
 		s.value, s.loaded, s.loadedAt, s.loadedGen = l.value, true, now, gen
 		s.failed = nil
 	case ctx.Err() != nil:

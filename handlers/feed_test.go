@@ -183,3 +183,24 @@ func TestRefreshTargetsThePagesAnOrderChanges(t *testing.T) {
 		t.Error("viewer with an old board waits for the next order event")
 	}
 }
+
+func TestSnapshotRechecksFreshnessAfterLoad(t *testing.T) {
+	c := &clock{t: time.Unix(0, 0)}
+	s := &snapshot[int]{now: c.now}
+	_, current, err := s.get(t.Context(), func(context.Context) (int, error) {
+		s.invalidate()
+		return 1, nil
+	})
+	if err != nil || current {
+		t.Fatalf("invalidated load should refresh on the next tick, current=%v err=%v", current, err)
+	}
+	c.add(staleFor - time.Second)
+	boom := errors.New("load failed")
+	_, _, err = s.get(t.Context(), func(context.Context) (int, error) {
+		c.add(time.Second)
+		return 0, boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatal("served a board that expired during refresh")
+	}
+}

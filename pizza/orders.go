@@ -84,13 +84,21 @@ func Along(route [][2]float64, f float64) [2]float64 {
 	return route[len(route)-1]
 }
 
+func OpenOrders() *model.Builder[models.Order] {
+	return model.Query[models.Order]().WhereIn("status", []string{models.Waiting, models.Baking, models.Ready, models.Delivering})
+}
+
 func Open(ctx context.Context) (int, error) {
-	return model.Query[models.Order]().WhereNe("status", models.Delivered).Count(ctx)
+	return OpenOrders().Count(ctx)
 }
 
 // Place asks the pricing service for a quote, then saves the order, its
 // messages, and its workflow run in one transaction.
 func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
+	return place(ctx, g, p, nil)
+}
+
+func place(ctx context.Context, g *Guest, p Pizza, formID *string) (models.Order, error) {
 	open, err := Open(ctx)
 	if err != nil {
 		return models.Order{}, err
@@ -109,12 +117,16 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 		quote.Cents = quote.Pizza + quote.Delivery
 	}
 	order := models.Order{
-		GuestID: g.ID, GuestName: g.Name, Pizza: p.Slug, PizzaName: p.Name,
+		FormID: formID, GuestID: g.ID, GuestName: g.Name, Pizza: p.Slug, PizzaName: p.Name,
 		Cents: quote.Cents, PizzaCents: quote.Pizza, SurchargeCents: quote.Surcharge, DeliveryCents: quote.Delivery,
 		Status: models.Waiting, House: int64(house),
 	}
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Create(ctx, &order); err != nil {
+			// A worker may have committed this form before losing its acknowledgement.
+			if formID != nil && db.IsUniqueViolation(err) {
+				return nil
+			}
 			return err
 		}
 		if err := event.Dispatch(ctx, OrderPlaced{OrderID: order.ID, Pizza: p.Name, Guest: g.Name, Quote: quote}); err != nil {
@@ -148,6 +160,7 @@ func quoteFor(ctx context.Context, p Pizza, house int) (Quote, error) {
 // dispatches it with the form's deduplication ID, so the queue's stream
 // drops a second click on the same form.
 type PlaceOrder struct {
+	FormID    string `json:"form_id"`
 	GuestID   string `json:"guest_id"`
 	GuestName string `json:"guest_name"`
 	Pizza     string `json:"pizza"`
@@ -161,7 +174,11 @@ func (j PlaceOrder) Handle(ctx context.Context) error {
 	if err != nil || !ok {
 		return err
 	}
-	_, err = Place(ctx, g, p)
+	var formID *string
+	if j.FormID != "" {
+		formID = &j.FormID
+	}
+	_, err = place(ctx, g, p, formID)
 	if errors.Is(err, ErrFull) {
 		slog.WarnContext(ctx, "the store is full, so the order is dropped", "guest", g.Name)
 		return nil
@@ -172,6 +189,9 @@ func (j PlaceOrder) Handle(ctx context.Context) error {
 // Price answers quote requests. A busy kitchen adds 10% to the pizza,
 // and the delivery fee grows with the drive.
 func Price(ctx context.Context, req QuoteRequest) (Quote, error) {
+	if req.House < 0 || req.House >= len(Houses) {
+		return Quote{}, laravelnats.Reject(errors.New("unknown house"))
+	}
 	if req.Cents <= 0 {
 		return Quote{}, laravelnats.Reject(errors.New("a pizza needs a price"))
 	}

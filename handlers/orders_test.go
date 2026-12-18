@@ -10,10 +10,12 @@ import (
 
 	"github.com/danielmichaels/laravel-nats-pizza/bootstrap"
 	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
 
-func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
-	guest := laraveltest.New(t, bootstrap.Options(),
+func orderClient(t *testing.T) *laraveltest.Client {
+	t.Helper()
+	return laraveltest.New(t, bootstrap.Options(),
 		laraveltest.Env(map[string]string{
 			"DATABASE_URL":     "sqlite:database.sqlite",
 			"CACHE_STORE":      "memory",
@@ -23,7 +25,10 @@ func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
 		}),
 		laraveltest.RefreshDatabase,
 	)
+}
 
+func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
+	guest := orderClient(t)
 	guest.From("/").Post("/order", url.Values{"pizza": {"margherita"}, "nonce": {"0123456789abcdef"}}).
 		AssertRedirect("/").
 		AssertSee("Your Margherita is on its way to the counter.")
@@ -51,4 +56,29 @@ func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
 
 	cook.From("/").Post("/orders/"+id+"/rating", url.Values{"rating": {"5"}}).AssertForbidden()
 	guest.From("/").Post("/orders/"+id+"/rating", url.Values{"rating": {"9"}}).AssertSee("Pick one to five stars.")
+}
+
+func TestOrderFormAndWorkerRetriesCreateOneOrder(t *testing.T) {
+	guest := orderClient(t)
+	submit := func(nonce, want string) {
+		t.Helper()
+		guest.From("/").Post("/order", url.Values{"pizza": {"margherita"}, "nonce": {nonce}}).AssertSee(want)
+	}
+	submit("not-hex-at-all!!", "The page expired")
+	guest.AssertDatabaseCount("orders", 0)
+	const nonce = "0123456789abcdef"
+	submit(nonce, "Your Margherita")
+	submit(nonce, "already submitted")
+	order, err := model.Query[models.Order]().First(guest.Context())
+	if err != nil || order.FormID == nil {
+		t.Fatalf("missing order form ID, err = %v", err)
+	}
+	guest.Attempt(pizza.PlaceOrder{FormID: *order.FormID, GuestID: order.GuestID, GuestName: order.GuestName, Pizza: order.Pizza}).AssertSucceeded()
+	guest.AssertDatabaseCount("orders", 1)
+	submit("1123456789abcdef", "Your Margherita")
+	submit("2123456789abcdef", "Your Margherita")
+	for range 2 {
+		submit("3123456789abcdef", "Slow down")
+	}
+	guest.AssertDatabaseCount("orders", 3)
 }
