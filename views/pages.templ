@@ -94,7 +94,7 @@ templ pie(slug string) {
 templ OrderPage(o models.Order, run workflow.RunInfo, found bool) {
 	@AppLayout(Page{Title: fmt.Sprintf("Order %d", o.ID), Stream: fmt.Sprintf("/stream?page=run&order=%d", o.ID)}) {
 		<div class="detail">
-			<p><a href="/" { navigate()... }>← Back to the store</a></p>
+			<p><a class="back soft" href="/" { navigate()... }>Back to the store</a></p>
 			<h1 class="dish-title">
 				@pie(o.Pizza)
 				#{ strconv.FormatInt(o.ID, 10) } { o.PizzaName }, { money(o.Cents) }
@@ -120,9 +120,9 @@ templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
 							<td>{ string(s.Kind) }</td>
 							<td class="mono">{ s.Name }</td>
 							<td>
-								{ string(s.Status) }
+								<span class="state">{ string(s.Status) }</span>
 								if s.TimedOut {
-									(timed out)
+									<span class="soft small">timed out</span>
 								}
 							</td>
 							<td class="mono">

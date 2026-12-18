@@ -151,6 +151,17 @@ func pageName(page string) string {
 	return strings.ToUpper(page[:1]) + page[1:]
 }
 
+func initials(name string) string {
+	var s []rune
+	for word := range strings.FieldsSeq(name) {
+		s = append(s, []rune(word)[0])
+		if len(s) == 2 {
+			break
+		}
+	}
+	return string(s)
+}
+
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
 func secs(d time.Duration) string {
@@ -168,6 +179,7 @@ func postURL(format string, id int64) templ.SafeURL {
 
 // Lane is one column of open orders.
 type Lane struct {
+	Stage  string
 	Title  string
 	Empty  string
 	Orders []models.Order

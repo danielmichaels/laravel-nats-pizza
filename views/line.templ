@@ -14,7 +14,7 @@ templ LinePage(menu []pizza.Pizza, b Board) {
 		<h1 class="sr-only">The store</h1>
 		<p class="hint">Order a pizza, then cook it and drive it yourself, or let the bots do it.</p>
 		<div class="line">
-			<section aria-labelledby="col-menu">
+			<section class="menu" aria-labelledby="col-menu">
 				<h2 class="col" id="col-menu">Menu</h2>
 				for _, p := range menu {
 					<form method="post" action="/order" { stay()... }>
@@ -30,6 +30,7 @@ templ LinePage(menu []pizza.Pizza, b Board) {
 								}
 							</span>
 							<b>{ money(p.Cents) }</b>
+							<i class="plus" aria-hidden="true">+</i>
 						</button>
 					</form>
 				}
@@ -42,7 +43,7 @@ templ LinePage(menu []pizza.Pizza, b Board) {
 templ LineLive(b Board) {
 	<div id="line-live" class="line-live" data-now={ strconv.FormatInt(time.Now().UnixMilli(), 10) }>
 		for _, lane := range b.Lanes {
-			<section>
+			<section class={ "lane", "s-" + lane.Stage }>
 				<h2 class="col">{ lane.Title }<span>{ strconv.Itoa(len(lane.Orders)) }</span></h2>
 				if len(lane.Orders) == 0 {
 					<p class="none">{ lane.Empty }</p>
@@ -52,7 +53,7 @@ templ LineLive(b Board) {
 				}
 			</section>
 		}
-		<section>
+		<section class="lane s-delivered">
 			<h2 class="col">Delivered</h2>
 			if len(b.Recent) == 0 {
 				<p class="none">No deliveries yet.</p>
@@ -103,7 +104,7 @@ templ lineOrder(o models.Order) {
 templ claim(action templ.SafeURL, label string, o models.Order) {
 	<form method="post" action={ action } { stay()... }>
 		@CSRFField(ctx)
-		<button class="btn" aria-label={ fmt.Sprintf("%s, %s, order %d", label, o.PizzaName, o.ID) }>{ label }</button>
+		<button class="act" aria-label={ fmt.Sprintf("%s, %s, order %d", label, o.PizzaName, o.ID) }>{ label }</button>
 	</form>
 }
 
@@ -130,10 +131,10 @@ templ countdown(o models.Order) {
 
 templ Totals(b Board) {
 	<span id="totals" class="totals">
-		<span><b>{ strconv.Itoa(b.Open) }</b> open</span>
-		<span><b>{ strconv.FormatInt(b.Delivered, 10) }</b> delivered</span>
-		<span><b>{ average(b) }</b> average</span>
-		<span><b>{ money(b.Till.Total()) }</b> taken</span>
+		<span><b>{ strconv.Itoa(b.Open) }</b> <small>open</small></span>
+		<span><b>{ strconv.FormatInt(b.Delivered, 10) }</b> <small>delivered</small></span>
+		<span><b>{ average(b) }</b> <small>average</small></span>
+		<span><b>{ money(b.Till.Total()) }</b> <small>taken</small></span>
 	</span>
 }
 

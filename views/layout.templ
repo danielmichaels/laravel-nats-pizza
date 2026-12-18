@@ -56,16 +56,22 @@ templ AppLayout(p Page) {
 
 templ nav(p Page) {
 	<header id="nav" class="nav">
-		<a class="brand" href="/" { navigate()... }>JetStream Pizza</a>
+		<a class="brand" href="/" { navigate()... }>
+			@pie("pepperoni")
+			JetStream Pizza
+		</a>
 		<nav class="tabs">
 			@tab(p, "store", "/", "Store")
 			@tab(p, "stats", "/stats", "Stats")
 		</nav>
-		<span class="soft">You are { guest(ctx).Name }</span>
 		if p.Totals != nil {
 			@Totals(*p.Totals)
 		}
-		<button type="button" class="text theme"><span class="to-dark">Dark mode</span><span class="to-light">Light mode</span></button>
+		<span class="me" title="Your guest name"><i aria-hidden="true">{ initials(guest(ctx).Name) }</i>{ guest(ctx).Name }</span>
+		<button type="button" class="icon theme">
+			<span class="to-dark"><span class="sr-only">Dark mode</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></span>
+			<span class="to-light"><span class="sr-only">Light mode</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span>
+		</button>
 	</header>
 }
 
@@ -123,8 +129,27 @@ templ Flash(message string) {
 const pauseWire = `$paused = !$paused; document.getElementById('wire-held')?.remove(); if ($paused) { const held = document.getElementById('wire-rows').cloneNode(true); held.id = 'wire-held'; held.querySelectorAll('[id]').forEach((row) => row.removeAttribute('id')); document.getElementById('wire-rows').after(held) }`
 
 var wireKinds = []struct{ Value, Label string }{
-	{"all", "All messages"}, {"store", "Store only"}, {"durable", "Durable"}, {"core", "Core"},
+	{"all", "All"}, {"store", "Store"}, {"durable", "Durable"}, {"core", "Core"},
 	{"request", "Request and reply"}, {"queue", "Queue"}, {"kv", "KV"}, {"jetstream", "JetStream"},
+}
+
+templ wireFilter(value, label string) {
+	<button
+		type="button"
+		class={ "chip", "k-" + value }
+		data-on:click={ "$filter = '" + value + "'" }
+		data-attr:aria-pressed={ "($filter === '" + value + "') + ''" }
+		if value == "all" {
+			aria-pressed="true"
+		} else {
+			aria-pressed="false"
+		}
+	>
+		if value != "all" && value != "store" {
+			<i class="sw" aria-hidden="true"></i>
+		}
+		{ label }
+	</button>
 }
 
 templ dock() {
@@ -155,12 +180,12 @@ templ dock() {
 		<div class="open">
 			<div id="wire-pull" class="pull">
 				<div class="filters">
-					<select aria-label="Message kind" data-bind:filter>
+					<div class="chips" role="group" aria-label="Message kind">
 						for _, k := range wireKinds {
-							<option value={ k.Value }>{ k.Label }</option>
+							@wireFilter(k.Value, k.Label)
 						}
-					</select>
-					<button type="button" class="text" data-on:click={ pauseWire } data-text="$paused ? 'Resume' : 'Pause'">Pause</button>
+					</div>
+					<button type="button" class="chip pause" data-on:click={ pauseWire } data-attr:aria-pressed="$paused + ''" aria-pressed="false" data-text="$paused ? 'Resume' : 'Pause'">Pause</button>
 				</div>
 				<div id="wire-rows" class="wire-rows"></div>
 			</div>
@@ -173,7 +198,7 @@ templ dock() {
 	<aside id="wire-detail" class="wire-detail" hidden aria-label="NATS message">
 		<div class="wd-h">
 			<span class="wd-kind soft"></span>
-			<button type="button" class="text wd-close">Close</button>
+			<button type="button" class="chip wd-close">Close</button>
 		</div>
 		<p class="wd-subject mono"></p>
 		<p class="wd-note"></p>

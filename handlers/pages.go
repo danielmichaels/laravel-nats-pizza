@@ -63,10 +63,10 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 		return views.Board{}, err
 	}
 	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Recent: recent, Lanes: []views.Lane{
-		{Title: "Kitchen", Empty: "No tickets right now."},
-		{Title: "Oven", Empty: "The oven is empty."},
-		{Title: "Ready", Empty: "Nothing to deliver yet."},
-		{Title: "On the road", Empty: "No drivers out."},
+		{Stage: models.Waiting, Title: "Kitchen", Empty: "No tickets right now."},
+		{Stage: models.Baking, Title: "Oven", Empty: "The oven is empty."},
+		{Stage: models.Ready, Title: "Ready", Empty: "Nothing to deliver yet."},
+		{Stage: models.Delivering, Title: "On the road", Empty: "No drivers out."},
 	}}
 	lane := map[string]int{models.Waiting: 0, models.Baking: 1, models.Ready: 2, models.Delivering: 3}
 	for _, o := range open {
