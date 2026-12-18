@@ -90,7 +90,24 @@ templ pageMain(p Page) {
 		}
 		@Flash(status(ctx))
 		{ children... }
+		@footer()
 	</main>
+}
+
+templ footer() {
+	<footer class="foot soft small">
+		<a href="https://github.com/danielmichaels/laravel-nats-pizza">Source on GitHub</a>
+		<a href="https://github.com/danielmichaels/laravel-nats">laravel-nats</a>
+		<a href="https://github.com/laravel/go">Laravel for Go</a>
+		if Commit != "" {
+			<span class="mono">
+				<a href={ templ.SafeURL("https://github.com/danielmichaels/laravel-nats-pizza/commit/" + Commit) }>{ shortCommit() }</a>
+				if Built != "" {
+					· built { Built }
+				}
+			</span>
+		}
+	</footer>
 }
 
 templ Flash(message string) {

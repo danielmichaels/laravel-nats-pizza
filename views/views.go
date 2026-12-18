@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,26 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
+
+// Commit and Built describe the build. The Dockerfile sets them with
+// -ldflags -X, because the image builds without .git. A local go build
+// gets the commit from the Go build info.
+var Commit, Built string
+
+func init() {
+	if Commit != "" {
+		return
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				Commit = s.Value
+			}
+		}
+	}
+}
+
+func shortCommit() string { return Commit[:min(7, len(Commit))] }
 
 type requestKey struct{}
 

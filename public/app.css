@@ -54,6 +54,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 main { padding: 16px 24px 80px; }
 :root[data-wire] main, :root[data-map] main { padding-bottom: 400px; }
 .hint { color: var(--soft); margin-bottom: 16px; }
+.foot { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line); }
+.foot a:hover { color: var(--ink); }
+.foot .mono { margin-left: auto; font-size: 12px; }
 .flash { position: fixed; left: 50%; bottom: 76px; z-index: 20; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 12px 18px; border-radius: 8px; background: var(--ink); color: var(--paper); pointer-events: none; animation: flash 5s forwards; }
 :root[data-wire] .flash, :root[data-map] .flash { bottom: 396px; }
 @keyframes flash { 0%, 100% { opacity: 0; visibility: hidden; } 4%, 92% { opacity: 1; visibility: visible; } }

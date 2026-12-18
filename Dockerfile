@@ -3,7 +3,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app .
+ARG COMMIT
+RUN CGO_ENABLED=0 go build -trimpath -o /out/app \
+    -ldflags="-s -w -X github.com/danielmichaels/laravel-nats-pizza/views.Commit=${COMMIT} -X 'github.com/danielmichaels/laravel-nats-pizza/views.Built=$(date -u '+%Y-%m-%d %H:%M UTC')'" .
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
