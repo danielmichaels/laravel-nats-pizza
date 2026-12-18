@@ -30,6 +30,32 @@ func TestNotesNameTheFeatureBehindAMessage(t *testing.T) {
 	}
 }
 
+func TestWireExplainsMissingKeys(t *testing.T) {
+	const notFound = `{"type":"io.nats.jetstream.api.v1.stream_msg_get_response","error":{"code":404,"err_code":10037,"description":"no message found"}}`
+	for _, c := range []struct{ name, key, reply, kind, want string }{
+		{"queue flag", "pizza.=laravel.queue-restart", notFound, "miss", "queue worker carries on"},
+		{"scheduler flag", "pizza.=laravel.schedule-interrupt", notFound, "miss", "scheduler carries on"},
+		{"plain key", "pizza.menu", notFound, "miss", "Nothing is stored at $KV.LARAVEL_CACHE.pizza.menu"},
+		{"guest key", "pizza.order-rejected.0123456789abcdef", notFound, "miss", "pizza.order-rejected."},
+		{"another error", "pizza.menu", `{"error":{"code":503,"err_code":10008}}`, "reply", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var f wireFeed
+			f.take(&nats.Msg{Subject: "$JS.API.STREAM.MSG.GET.KV_LARAVEL_CACHE", Reply: "_INBOX.a.1", Data: []byte(`{"last_by_subj":"$KV.LARAVEL_CACHE.` + c.key + `"}`)})
+			row, ok := f.take(&nats.Msg{Subject: "_INBOX.a.1", Data: []byte(c.reply)})
+			if !ok || row.Kind != c.kind || !strings.Contains(row.Note, c.want) {
+				t.Errorf("got %+v, want kind %q and a note with %q", row, c.kind, c.want)
+			}
+			if strings.Contains(row.Note, "0123456789abcdef") {
+				t.Errorf("the note shows a guest ID: %q", row.Note)
+			}
+			if len(f.reads) != 0 {
+				t.Error("the answered read is still tracked")
+			}
+		})
+	}
+}
+
 func TestWireSamplesRepeatedWorkerChecks(t *testing.T) {
 	var f wireFeed
 	get := func(key, reply string) *nats.Msg {

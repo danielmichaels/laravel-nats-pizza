@@ -24,6 +24,12 @@ type wireFeed struct {
 	quotes map[string]time.Time
 	checks map[string]time.Time
 	hidden map[string]time.Time
+	reads  map[string]kvLookup
+}
+
+type kvLookup struct {
+	key string
+	at  time.Time
 }
 
 func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
@@ -40,6 +46,11 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	if f.repeatsCheck(m) {
 		return views.WireMsg{}, false
 	}
+	f.trackRead(m)
+	read, answered := f.reads[m.Subject]
+	if answered {
+		delete(f.reads, m.Subject)
+	}
 	store := quoted || isStore(m.Subject)
 	if !store && f.polled >= pollingPerSecond {
 		return views.WireMsg{}, false
@@ -52,7 +63,35 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	if quoted {
 		row.Note = "The price comes back. Request and reply."
 	}
+	if answered && keyNotFound(m.Data) {
+		row.Kind, row.Note = "miss", missNote(read.key)
+	}
 	return row, ok
+}
+
+func (f *wireFeed) trackRead(m *nats.Msg) {
+	if m.Reply == "" || !strings.HasPrefix(m.Subject, "$JS.API.STREAM.MSG.GET.KV_") {
+		return
+	}
+	var req struct {
+		Key string `json:"last_by_subj"`
+	}
+	if json.Unmarshal(m.Data, &req) != nil || req.Key == "" {
+		return
+	}
+	if f.reads == nil {
+		f.reads = make(map[string]kvLookup)
+	}
+	f.reads[m.Reply] = kvLookup{key: req.Key, at: time.Now()}
+}
+
+func keyNotFound(data []byte) bool {
+	var reply struct {
+		Error struct {
+			ErrCode nats.ErrorCode `json:"err_code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(data, &reply) == nil && reply.Error.ErrCode == nats.JSErrCodeMessageNotFound
 }
 
 func (f *wireFeed) repeatsCheck(m *nats.Msg) bool {
@@ -88,6 +127,11 @@ func (f *wireFeed) reset() {
 	for reply, start := range f.hidden {
 		if time.Since(start) > 5*time.Second {
 			delete(f.hidden, reply)
+		}
+	}
+	for reply, read := range f.reads {
+		if time.Since(read.at) > 5*time.Second {
+			delete(f.reads, reply)
 		}
 	}
 	for reply, start := range f.quotes {

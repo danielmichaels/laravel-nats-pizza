@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+	"github.com/danielmichaels/laravel-nats-pizza/redact"
 )
 
 var subjectNotes = map[string]string{
@@ -33,6 +34,17 @@ var storeNotes = []struct{ has, note string }{
 	{"queues-paused", "The queue worker checks whether it is paused. Cache read."},
 	{"schedule-interrupt", "The scheduler checks whether to stop. Cache read."},
 	{"LARAVEL_CACHE", "The app's cache, on JetStream KV."},
+}
+
+func missNote(key string) string {
+	name := redact.String(key)
+	switch {
+	case strings.Contains(key, ".=laravel.queue"):
+		return name + " isn't set, so the queue worker carries on. Cache miss."
+	case strings.Contains(key, ".=laravel.schedule-interrupt"):
+		return name + " isn't set, so the scheduler carries on. Cache miss."
+	}
+	return "Nothing is stored at " + name + ". KV miss."
 }
 
 func noteOf(subject, payload string) string {

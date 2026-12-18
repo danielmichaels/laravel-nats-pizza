@@ -169,12 +169,13 @@ tr.failed, tr.cancelled { --st: var(--red); }
 .k-core { --c: var(--k-core); }
 .k-queue { --c: var(--k-queue); }
 .k-jetstream { --c: var(--k-jetstream); }
+.k-miss { --c: var(--soft); }
 .wire[data-filter="store"] .row:not(.store),
 .wire[data-filter="durable"] .row:not(.k-durable),
 .wire[data-filter="core"] .row:not(.k-core),
 .wire[data-filter="request"] .row:not(.k-request):not(.k-reply),
 .wire[data-filter="queue"] .row:not(.k-queue),
-.wire[data-filter="kv"] .row:not(.k-kv),
+.wire[data-filter="kv"] .row:not(.k-kv):not(.k-miss),
 .wire[data-filter="jetstream"] .row:not(.k-jetstream) { display: none; }
 
 .map-pull { min-height: 0; border-left: 1px solid var(--line); }
