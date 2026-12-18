@@ -34,10 +34,10 @@ code { padding: 1px 5px; border-radius: 4px; background: var(--raise); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pie { width: 28px; height: 28px; flex: none; display: block; }
 
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); font-size: 13px; white-space: nowrap; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); font-size: 13px; white-space: nowrap; }
 .chip:hover { color: var(--ink); border-color: var(--soft); }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
-.chip .sw { width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+.chip .sw { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
 .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: var(--soft); }
 .icon:hover { background: var(--raise); color: var(--ink); }
 .icon svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -153,7 +153,18 @@ tr.failed, tr.cancelled { --st: var(--red); }
 .pull { display: flex; flex-direction: column; min-height: 0; }
 :root:not([data-wire]) .pull, :root:not([data-map]) .map-pull { display: none; }
 .filters { display: flex; align-items: center; gap: 12px; padding: 10px 16px 8px; }
-.chips { display: flex; flex: 1; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips { display: flex; flex: 1; gap: 6px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent); }
+@property --fade-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes chips-fade {
+    0% { --fade-l: 0px; --fade-r: 32px; }
+    15% { --fade-l: 32px; }
+    85% { --fade-r: 32px; }
+    100% { --fade-l: 32px; --fade-r: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+    .chips { animation: chips-fade linear both; animation-timeline: scroll(self inline); }
+}
 .wire-rows { flex: 1; overflow: auto; padding: 0 8px 8px; }
 .wire[data-paused] #wire-rows { display: none; }
 .row { display: grid; grid-template-columns: 96px 78px minmax(0, 330px) minmax(0, 1fr); gap: 12px; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 6px; font: 12.5px var(--mono); white-space: nowrap; color: var(--faint); cursor: pointer; }
