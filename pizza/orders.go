@@ -99,13 +99,6 @@ func Place(ctx context.Context, g *Guest, p Pizza) (models.Order, error) {
 }
 
 func place(ctx context.Context, g *Guest, p Pizza, formID *string) (models.Order, error) {
-	open, err := Open(ctx)
-	if err != nil {
-		return models.Order{}, err
-	}
-	if open >= MaxOpen {
-		return models.Order{}, ErrFull
-	}
 	house := rand.IntN(len(Houses))
 	quote, err := quoteFor(ctx, p, house)
 	if ctx.Err() != nil {
@@ -122,6 +115,20 @@ func place(ctx context.Context, g *Guest, p Pizza, formID *string) (models.Order
 		Status: models.Waiting, House: int64(house),
 	}
 	err = db.Transaction(ctx, func(ctx context.Context) error {
+		// Laravel starts SQLite transactions with BEGIN IMMEDIATE, serialising admissions.
+		open, err := Open(ctx)
+		if err != nil {
+			return err
+		}
+		if open >= MaxOpen {
+			if formID != nil {
+				placed, err := model.Query[models.Order]().WhereEq("form_id", *formID).Exists(ctx)
+				if err != nil || placed {
+					return err
+				}
+			}
+			return ErrFull
+		}
 		if err := model.Create(ctx, &order); err != nil {
 			// A worker may have committed this form before losing its acknowledgement.
 			if formID != nil && db.IsUniqueViolation(err) {
@@ -180,11 +187,12 @@ func (j PlaceOrder) Handle(ctx context.Context) error {
 	}
 	_, err = place(ctx, g, p, formID)
 	if errors.Is(err, ErrFull) {
-		slog.WarnContext(ctx, "the store is full, so the order is dropped", "guest", g.Name)
-		return nil
+		return cache.Put(ctx, RejectionPrefix+g.ID, true, time.Minute)
 	}
 	return err
 }
+
+const RejectionPrefix = "order-rejected."
 
 // Price answers quote requests. A busy kitchen adds 10% to the pizza,
 // and the delivery fee grows with the drive.

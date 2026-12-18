@@ -88,11 +88,17 @@ templ pageMain(p Page) {
 		if p.Stream != "" {
 			<div id="stream" hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup'})" }></div>
 		}
-		if s := status(ctx); s != "" {
-			<div id={ "flash-" + nonce() } class="flash" role="status">{ s }</div>
-		}
+		@Flash(status(ctx))
 		{ children... }
 	</main>
+}
+
+templ Flash(message string) {
+	<div id="order-status">
+		if message != "" {
+			<div id={ "flash-" + nonce() } class="flash" role="status">{ message }</div>
+		}
+	</div>
 }
 
 // pauseWire freezes a copy of the rows, since the stream keeps adding rows

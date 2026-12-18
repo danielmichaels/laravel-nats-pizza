@@ -28,6 +28,10 @@ The pages update over Server-Sent Events with [Datastar](https://data-star.dev).
 
 The order form reserves its ID for five minutes before checking rate limits. Only the first submission can dispatch a job. A unique database index also protects against worker redelivery after a commit. The till and delivery counters each remember recent order IDs for 15 minutes so a retry updates neither the count nor the totals twice. Replays beyond that window can count again.
 
+The worker checks the 50-order limit inside the same SQLite write transaction that creates the order. If the kitchen fills while a job waits, the shared feed alerts the guest. A notice stays in the cache for up to a minute so a reconnecting guest can see it.
+
+The workflow sleeps for the 12-second drive, freeing the worker for other jobs. Once a second the scheduler reads active deliveries and publishes each driver's position on `pizza.drivers.location`. A missed tick skips a map update without delaying the delivery.
+
 ## Run it locally
 
 You need Go 1.27.

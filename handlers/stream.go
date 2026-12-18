@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/nats-io/nuid"
+	"go.laravel.com/cache"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -120,6 +121,17 @@ func Stream(r *web.Request) *web.Response {
 			}
 			beat := time.NewTicker(pizza.PresenceBeat)
 			defer beat.Stop()
+			// Join first so a rejection during the initial read also reaches the feed.
+			checkOrder := func() error {
+				full, _, err := cache.Pull[bool](r, pizza.RejectionPrefix+g.ID)
+				if err != nil || !full {
+					return err
+				}
+				return patch(views.Flash("The kitchen filled up before we could place your order. Please try again."))
+			}
+			if err := checkOrder(); err != nil {
+				return err
+			}
 			v := viewer{page: page, orderID: orderID}
 			if page != "stats" {
 				if err := v.write(r, batch{tick: &update{}}, send, patch); err != nil {
@@ -142,6 +154,11 @@ func Stream(r *web.Request) *web.Response {
 				case event, ok := <-events:
 					if !ok {
 						return errFeedClosed
+					}
+					if event.tick != nil && event.tick.rejected[g.ID] {
+						if err := checkOrder(); err != nil {
+							return err
+						}
 					}
 					if err := v.write(r, event, send, patch); err != nil {
 						if errors.Is(err, errOrderGone) {

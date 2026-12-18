@@ -86,6 +86,7 @@ func Options() laravel.Options {
 		Jobs:       []any{pizza.PrintReceipt{}, pizza.PlaceOrder{}},
 		Workflows:  []any{pizza.Deliver{}},
 		Schedule: func(ctx context.Context, s *schedule.Schedule) {
+			s.Call("driver locations", pizza.PublishLocations).EverySecond().OnOneRunner()
 			s.Call("rush hour", rushHour).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()
 			s.Command("workflow:recover").EveryFiveMinutes()
 			s.Call("nightly reset", func(ctx context.Context) error {

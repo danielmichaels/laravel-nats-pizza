@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"go.laravel.com/cache"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
@@ -81,4 +82,25 @@ func TestOrderFormAndWorkerRetriesCreateOneOrder(t *testing.T) {
 		submit("3123456789abcdef", "Slow down")
 	}
 	guest.AssertDatabaseCount("orders", 3)
+}
+
+func TestLastSlotAndQueuedRejection(t *testing.T) {
+	guest := orderClient(t)
+	ctx := guest.Context()
+	for range pizza.MaxOpen - 1 {
+		if err := model.Create(ctx, &models.Order{Status: models.Waiting}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := pizza.PlaceOrder{FormID: "last", GuestID: "one", GuestName: "First", Pizza: "margherita"}
+	guest.Attempt(last).AssertSucceeded()
+	guest.Attempt(last).AssertSucceeded()
+	guest.Attempt(pizza.PlaceOrder{FormID: "late", GuestID: "two", GuestName: "Second", Pizza: "veggie"}).AssertSucceeded()
+	guest.AssertDatabaseCount("orders", pizza.MaxOpen)
+	for id, rejected := range map[string]bool{"one": false, "two": true} {
+		got, _, err := cache.Get[bool](ctx, pizza.RejectionPrefix+id)
+		if err != nil || got != rejected {
+			t.Fatalf("guest %s: rejection=%v, want %v, err=%v", id, got, rejected, err)
+		}
+	}
 }

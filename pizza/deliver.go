@@ -52,7 +52,7 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err := run.Do("hand it to the driver", d.set(models.Delivering, db.Values{"driver_name": driver})); err != nil {
 		return err
 	}
-	if err := run.Do("drive", d.drive(driver), workflow.Timeout(DriveFor+10*time.Second)); err != nil {
+	if err := run.Sleep(DriveFor, workflow.Named("drive")); err != nil {
 		return err
 	}
 	if err := run.Do("hand it over", d.handOver(driver)); err != nil {
@@ -87,32 +87,27 @@ func (d Deliver) set(status string, values db.Values) func(ctx context.Context) 
 	}
 }
 
-// drive publishes the driver's position once a second on core NATS, from
-// the store to the house.
-func (d Deliver) drive(driver string) func(ctx context.Context) error {
-	return func(ctx context.Context) error {
-		order, err := model.Find[models.Order](ctx, d.OrderID)
-		if err != nil {
+// PublishLocations samples all active drives once per scheduler tick.
+func PublishLocations(ctx context.Context) error {
+	orders, err := model.Query[models.Order]().WhereEq("status", models.Delivering).
+		Select("id", "driver_name", "house", "updated_at").Get[models.Order](ctx)
+	if err != nil {
+		return err
+	}
+	now := date.Now(ctx)
+	for _, order := range orders {
+		if err := laravelnats.Publish(ctx, SubjectLocation, locationAt(order, now)); err != nil {
 			return err
 		}
-		route := Route(int(order.House))
-		steps := int(DriveFor / time.Second)
-		for i := 0; i <= steps; i++ {
-			at := Along(route, float64(i)/float64(steps))
-			loc := Location{OrderID: d.OrderID, Driver: driver, House: int(order.House), X: at[0], Y: at[1]}
-			if err := laravelnats.Publish(ctx, SubjectLocation, loc); err != nil {
-				return err
-			}
-			if i < steps {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(time.Second):
-				}
-			}
-		}
-		return nil
 	}
+	return nil
+}
+
+func locationAt(order models.Order, now time.Time) Location {
+	house := int(order.House)
+	progress := float64(now.Sub(order.UpdatedAt)) / float64(DriveFor)
+	at := Along(Route(house), progress)
+	return Location{OrderID: order.ID, Driver: order.DriverName, House: house, X: at[0], Y: at[1]}
 }
 
 func (d Deliver) handOver(driver string) func(ctx context.Context) error {

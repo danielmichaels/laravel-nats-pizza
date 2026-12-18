@@ -46,6 +46,7 @@ type update struct {
 	online          []pizza.Presence
 	presenceChanged bool
 	changed         map[int64]string
+	rejected        map[string]bool
 }
 
 func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
@@ -143,6 +144,7 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 	var carPatch web.Event
 	mapDirty := false
 	changed := make(map[int64]string)
+	var rejected map[string]bool
 	count := 0
 	var ticks int64
 	var wire wireFeed
@@ -163,6 +165,14 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				return
 			}
 			count++
+			if strings.HasPrefix(m.Subject, "$KV.") && len(m.Data) > 0 {
+				if _, guest, ok := strings.Cut(m.Subject, "."+pizza.RejectionPrefix); ok {
+					if rejected == nil {
+						rejected = make(map[string]bool)
+					}
+					rejected[guest] = true
+				}
+			}
 			switch m.Subject {
 			case pizza.SubjectChanged:
 				var e pizza.OrderChanged
@@ -237,7 +247,8 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				}
 				mapDirty = false
 			}
-			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty}})
+			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty, rejected: rejected}})
+			rejected = nil
 			presenceDirty = false
 		case <-report.C:
 			b.report(sub)
