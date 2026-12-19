@@ -64,6 +64,33 @@ code { padding: 1px 5px; border-radius: 4px; background: var(--raise); }
     :root:not([data-theme="light"]) .to-dark { display: none; }
 }
 
+.scene { position: relative; z-index: 1; height: 48px; margin-bottom: -12px; overflow: hidden; pointer-events: none; }
+.scene svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.scene .wire { fill: none; stroke: light-dark(#3c4a3a, #556552); stroke-width: 1.4; }
+.bulb { color: var(--b); animation: twinkle 3s ease-in-out infinite; }
+.bulb.c0 { --b: #ff3b3b; }
+.bulb.c1 { --b: #ffc93c; }
+.bulb.c2 { --b: #3ddc6a; }
+.bulb.c3 { --b: #3fa2ff; }
+.bulb .halo { fill: var(--b); opacity: light-dark(.18, .32); }
+.bulb .glass { fill: var(--b); }
+.bulb .shine { fill: none; stroke: #fff; stroke-width: 1; stroke-linecap: round; opacity: .7; }
+.bulb .cap { fill: light-dark(#3c4a3a, #6d7c69); }
+@keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.egg { transform-box: fill-box; transform-origin: 50% 0; animation: sway 4s ease-in-out infinite; }
+.egg.c0 { --e: #f7b6c8; }
+.egg.c1 { --e: #a6e3c8; }
+.egg.c2 { --e: #f8e38a; }
+.egg.c3 { --e: #cdb8f2; }
+.egg.c4 { --e: #a9d4f5; }
+.egg .string { stroke: light-dark(#3c4a3a, #556552); stroke-width: 1; }
+.egg .shell { fill: var(--e); }
+.egg .band { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
+.egg .spots { fill: color-mix(in srgb, var(--e) 55%, #fff); }
+@keyframes sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .bulb, .egg { animation: none; } }
+.dish small.special { color: var(--red); font-weight: 600; }
+
 main { padding: 20px 24px 80px; }
 :root[data-wire] main, :root[data-map] main { padding-bottom: 340px; }
 .hint { color: var(--soft); margin-bottom: 18px; }

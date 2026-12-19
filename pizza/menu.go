@@ -21,6 +21,7 @@ type Pizza struct {
 	Name      string `json:"name"`
 	Cents     int64  `json:"cents"`
 	Pineapple bool   `json:"pineapple"`
+	Special   bool   `json:"special,omitempty"`
 }
 
 var menu = []Pizza{
@@ -37,17 +38,22 @@ var menuCopy struct {
 	at     time.Time
 }
 
-// Menu is the whole menu, kept in the cache. Each process reads it at most
-// once a second, so a busy store still shows cache reads on the wire
-// without one KV read and JSON decode for every page.
+// Menu is the whole menu, with the season's specials first, kept in the
+// cache. Each process reads it at most once a second, so a busy store still
+// shows cache reads on the wire without one KV read and JSON decode for
+// every page.
 func Menu(ctx context.Context) ([]Pizza, error) {
 	menuCopy.Lock()
 	defer menuCopy.Unlock()
 	if menuCopy.pizzas != nil && time.Since(menuCopy.at) < time.Second {
 		return menuCopy.pizzas, nil
 	}
-	pizzas, err := cache.Remember(ctx, "menu", 10*time.Minute, func(ctx context.Context) ([]Pizza, error) {
-		return menu, nil
+	key, items := "menu", menu
+	if s := SeasonAt(time.Now()); s != nil {
+		key, items = "menu."+s.Slug, append(append([]Pizza{}, s.Pizzas...), menu...)
+	}
+	pizzas, err := cache.Remember(ctx, key, 10*time.Minute, func(ctx context.Context) ([]Pizza, error) {
+		return items, nil
 	})
 	if err == nil {
 		menuCopy.pizzas, menuCopy.at = pizzas, time.Now()

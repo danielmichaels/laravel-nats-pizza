@@ -12,7 +12,10 @@ import (
 templ LinePage(menu []pizza.Pizza, b Board) {
 	@AppLayout(Page{Title: "Store", Nav: "store", Stream: "/stream?page=store", Totals: &b}) {
 		<h1 class="sr-only">The store</h1>
-		<p class="hint">Order a pizza, then cook it and drive it yourself, or let the bots do it.</p>
+		<p class="hint">
+			Order a pizza, then cook it and drive it yourself, or let the bots do it.
+			@seasonHint(pizza.SeasonAt(time.Now()))
+		</p>
 		<div class="line">
 			<section class="menu" aria-labelledby="col-menu">
 				<h2 class="col" id="col-menu">Menu</h2>
@@ -25,6 +28,9 @@ templ LinePage(menu []pizza.Pizza, b Board) {
 							@pie(p.Slug)
 							<span>
 								{ p.Name }
+								if p.Special {
+									<small class="special">Special</small>
+								}
 								if p.Pineapple {
 									<small>Feature flag</small>
 								}

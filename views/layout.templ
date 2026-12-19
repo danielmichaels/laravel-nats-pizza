@@ -1,6 +1,11 @@
 package views
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+)
 
 // Page describes the frame around a page. Stream is the URL of the page's
 // SSE stream, which patches its live parts and the NATS wire. Totals are the
@@ -45,6 +50,7 @@ templ AppLayout(p Page) {
 		}
 	} else {
 		@document(p) {
+			@Scene(pizza.SeasonAt(time.Now()))
 			@nav(p)
 			@pageMain(p) {
 				{ children... }
