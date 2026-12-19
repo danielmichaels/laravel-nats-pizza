@@ -116,32 +116,44 @@
 	const check = () => {
 		if (!stalled && Date.now() - beatAt > 5000) showStalled(true)
 	}
-	setInterval(check, 1000)
+	setInterval(() => {
+		check()
+		const online = $('online')
+		if (!online || stalled) return
+		const now = serverTime(online)
+		for (const el of online.querySelectorAll('[data-connected]')) {
+			const text = clock(Math.floor((now - el.dataset.connected) / 1000))
+			if (el.textContent !== text) el.textContent = text
+		}
+	}, 1000)
 	// Timers in background tabs can run late, and a restored page has no
 	// stream yet. Give the stream a fresh five seconds in both cases.
 	addEventListener('pageshow', (e) => { if (e.persisted) beatAt = Date.now() })
 	document.addEventListener('visibilitychange', () => { if (!document.hidden) check() })
 
-	const clock = (ms) => {
-		const s = Math.max(0, Math.ceil(ms / 1000))
+	const clock = (seconds) => {
+		const s = Math.max(0, seconds)
 		return s < 60 ? s + 's' : Math.floor(s / 60) + 'm' + String(s % 60).padStart(2, '0') + 's'
 	}
 	let stamp = null
 	let skew = 0
-	setInterval(() => {
-		const live = $('line-live')
-		if (!live) return
+	const serverTime = (live) => {
 		if (live.dataset.now !== stamp) {
 			stamp = live.dataset.now
 			skew = Date.now() - Number(stamp)
 		}
-		const now = Date.now() - skew
+		return Date.now() - skew
+	}
+	setInterval(() => {
+		const live = $('line-live')
+		if (!live) return
+		const now = serverTime(live)
 		for (const el of live.querySelectorAll('[data-until]')) {
 			const { since, until } = el.dataset
 			if (since) {
 				el.style.width = Math.min(100, Math.max(0, (now - since) / (until - since) * 100)) + '%'
 			} else {
-				const text = clock(until - now)
+				const text = clock(Math.ceil((until - now) / 1000))
 				if (el.textContent !== text) el.textContent = text
 			}
 		}

@@ -184,29 +184,13 @@ templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
 		if !found {
 			<p class="soft">The workflow run is starting.</p>
 		} else {
-			<p class="mono soft">workflow { run.Workflow } · run { string(run.ID) } · { string(run.Status) }</p>
+			@RunStatus(run)
 			<p>{ "For " + o.GuestName }. Each sleep and wait below is a delayed job on the NATS queue, and each wait ends when someone in the store resumes it, or a bot does when it times out.</p>
 			<table class="steps-table">
 				<thead><tr><th>Kind</th><th>Name</th><th>Status</th><th>Took</th></tr></thead>
-				<tbody>
-					for _, s := range run.Steps {
-						<tr class={ string(s.Status) }>
-							<td>{ string(s.Kind) }</td>
-							<td class="mono">{ s.Name }</td>
-							<td>
-								<span class="state">{ string(s.Status) }</span>
-								if s.TimedOut {
-									<span class="soft small">timed out</span>
-								}
-							</td>
-							<td class="mono">
-								if !s.FinishedAt.IsZero() {
-									{ s.FinishedAt.Sub(s.StartedAt).Round(time.Millisecond).String() }
-								} else if !s.WakeAt.IsZero() {
-									{ secs(time.Until(s.WakeAt)) } left
-								}
-							</td>
-						</tr>
+				<tbody id="run-steps">
+					for i, s := range run.Steps {
+						@RunStep(i, s)
 					}
 				</tbody>
 			</table>
@@ -214,16 +198,43 @@ templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
 	</div>
 }
 
+templ RunStatus(run workflow.RunInfo) {
+	<p id="run-status" class="mono soft">workflow { run.Workflow } · run { string(run.ID) } · { string(run.Status) }</p>
+}
+
+templ RunStep(i int, s workflow.StepInfo) {
+	<tr id={ "step-" + strconv.Itoa(i) } class={ string(s.Status) }>
+		<td>{ string(s.Kind) }</td>
+		<td class="mono">{ s.Name }</td>
+		<td>
+			<span class="state">{ string(s.Status) }</span>
+			if s.TimedOut {
+				<span class="soft small">timed out</span>
+			}
+		</td>
+		<td class="mono">
+			if !s.FinishedAt.IsZero() {
+				{ s.FinishedAt.Sub(s.StartedAt).Round(time.Millisecond).String() }
+			} else if !s.WakeAt.IsZero() {
+				{ secs(time.Until(s.WakeAt)) } left
+			}
+		</td>
+	</tr>
+}
+
 templ StatsPage(b Board) {
 	@AppLayout(Page{Title: "Stats", Nav: "stats", Stream: "/stream?page=stats"}) {
 		<div class="detail">
 			<h1>Stats</h1>
-			@StatsLive(b, nil)
+			<div>
+				@b.Stats()
+				@Online(nil)
+			</div>
 		</div>
 	}
 }
 
-templ StatsLive(b Board, online []pizza.Presence) {
+templ stats(b Board) {
 	<div id="stats-live">
 		<h2>Today</h2>
 		<dl class="figures">
@@ -239,10 +250,15 @@ templ StatsLive(b Board, online []pizza.Presence) {
 				@figure(lane.Title, strconv.Itoa(len(lane.Orders)))
 			}
 		</dl>
+	</div>
+}
+
+templ Online(online []pizza.Presence) {
+	<div id="online" data-now={ millis(time.Now()) }>
 		<h2>
 			Online now
 			if online != nil {
-				<span>{ strconv.Itoa(len(online)) }</span>
+				@OnlineCount(len(online))
 			}
 		</h2>
 		<p class="soft">Each open page refreshes its own key in the NATS KV bucket <code>PIZZA_PRESENCE</code>, and this list watches the bucket.</p>
@@ -251,24 +267,25 @@ templ StatsLive(b Board, online []pizza.Presence) {
 		} else {
 			<table class="online">
 				<thead><tr><th>Who</th><th>Page</th><th>Device</th><th>Connected</th></tr></thead>
-				<tbody>
-					for _, p := range online {
-						<tr>
-							<td>
-								{ p.Name }
-								if p.GuestID == guest(ctx).ID {
-									<span class="you-badge">you</span>
-								}
-							</td>
-							<td>{ pageName(p.Page) }</td>
-							<td>{ p.Device }</td>
-							<td>{ secs(time.Since(p.Since)) }</td>
-						</tr>
-					}
-				</tbody>
+				<tbody id="online-rows">@OnlineRows(online)</tbody>
 			</table>
 		}
 	</div>
+}
+
+templ OnlineCount(n int) {
+	<span id="online-count">{ strconv.Itoa(n) }</span>
+}
+
+templ OnlineRows(online []pizza.Presence) {
+	for _, p := range online {
+		<tr>
+			<td>{ p.Name }</td>
+			<td>{ pageName(p.Page) }</td>
+			<td>{ p.Device }</td>
+			<td data-connected={ millis(p.Since) }>{ secs(time.Since(p.Since)) }</td>
+		</tr>
+	}
 }
 
 templ figure(label, value string) {

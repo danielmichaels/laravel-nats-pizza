@@ -10,90 +10,110 @@ import (
 )
 
 templ LinePage(menu []pizza.Pizza, b Board) {
-	@AppLayout(Page{Title: "Store", Nav: "store", Stream: "/stream?page=store", Totals: &b}) {
+	if partial(ctx) && request(ctx).Header.Get("X-Store-Form") == "true" {
+		@Flash(status(ctx))
+		@menuColumn(menu)
+		{{ return }}
+	}
+	@AppLayout(Page{Title: "Store", Nav: "store", Stream: "/stream?page=store", Totals: b.Totals()}) {
 		<h1 class="sr-only">The store</h1>
 		<p class="hint">
 			Order a pizza, then cook it and drive it yourself, or let the bots do it.
 			@seasonHint(pizza.SeasonAt(time.Now()))
 		</p>
 		<div class="line">
-			<section class="menu" aria-labelledby="col-menu">
-				<h2 class="col" id="col-menu">Menu</h2>
-				for _, p := range menu {
-					<form method="post" action="/order" { stay()... }>
-						@CSRFField(ctx)
-						<input type="hidden" name="pizza" value={ p.Slug }/>
-						<input type="hidden" name="nonce" value={ nonce() }/>
-						<button class="dish">
-							@pie(p.Slug)
-							<span>
-								{ p.Name }
-								if p.Special {
-									<small class="special">Special</small>
-								}
-								if p.Pineapple {
-									<small>Feature flag</small>
-								}
-							</span>
-							<b>{ money(p.Cents) }</b>
-							<i class="plus" aria-hidden="true">+</i>
-						</button>
-					</form>
-				}
-			</section>
+			@menuColumn(menu)
 			@LineLive(b)
 		</div>
 	}
 }
 
+templ menuColumn(menu []pizza.Pizza) {
+	<section id="menu" class="menu" aria-labelledby="col-menu">
+		<h2 class="col" id="col-menu">Menu</h2>
+		for _, p := range menu {
+			<form method="post" action="/order" { stay()... }>
+				@CSRFField(ctx)
+				<input type="hidden" name="pizza" value={ p.Slug }/>
+				<input type="hidden" name="nonce" value={ nonce() }/>
+				<button class="dish">
+					@pie(p.Slug)
+					<span>
+						{ p.Name }
+						if p.Special {
+							<small class="special">Special</small>
+						}
+						if p.Pineapple {
+							<small>Feature flag</small>
+						}
+					</span>
+					<b>{ money(p.Cents) }</b>
+					<i class="plus" aria-hidden="true">+</i>
+				</button>
+			</form>
+		}
+	</section>
+}
+
 templ LineLive(b Board) {
 	<div id="line-live" class="line-live" data-now={ strconv.FormatInt(time.Now().UnixMilli(), 10) }>
-		for _, lane := range b.Lanes {
-			<section class={ "lane", "s-" + lane.Stage }>
-				<h2 class="col">{ lane.Title }<span>{ strconv.Itoa(len(lane.Orders)) }</span></h2>
-				if len(lane.Orders) == 0 {
-					<p class="none">{ lane.Empty }</p>
-				}
-				for _, o := range lane.Orders {
-					@lineOrder(o)
-				}
+		{{ me := guest(ctx).ID }}
+		for _, lane := range b.ForGuest(me) {
+			<section id={ "lane-" + lane.Stage } class={ "lane", "s-" + lane.Stage }>
+				@LaneTitle(lane)
+				<p class="none">{ lane.Empty }</p>
+				@LineOrders(b, lane.Orders, me)
 			</section>
 		}
-		<section class="lane s-delivered">
-			<h2 class="col">Delivered</h2>
-			if len(b.Recent) == 0 {
-				<p class="none">No deliveries yet.</p>
-			}
-			for _, o := range delivered(b.Recent, guest(ctx)) {
-				@lineOrder(o)
-			}
-		</section>
 	</div>
 }
 
-templ lineOrder(o models.Order) {
-	<article id={ fmt.Sprintf("order-%d", o.ID) } class="za">
-		<a class="hd" href={ orderURL(o.ID) } { navigate()... }>
-			@pie(o.Pizza)
-			<span>
-				<b>{ o.PizzaName }</b>
-				<span class="soft">
-					if o.GuestID == guest(ctx).ID {
-						Yours, 
-					}
-					@orderNote(o)
-				</span>
+templ LaneTitle(lane Lane) {
+	<h2 id={ "heading-" + lane.Stage } class="col">
+		{ lane.Title }
+		if lane.Stage != models.Delivered {
+			<span>{ strconv.Itoa(len(lane.Orders)) }</span>
+		}
+	</h2>
+}
+
+templ orderLabel(o models.Order, mine bool) {
+	<a class="hd" href={ orderURL(o.ID) } { navigate()... }>
+		@pie(o.Pizza)
+		<span>
+			<b>{ o.PizzaName }</b>
+			<span class="soft">
+				if mine {
+					{ "Yours, " }
+				}
+				@orderNote(o)
 			</span>
-		</a>
-		if o.Status != models.Delivered {
-			<div class="bar"><i data-since={ millis(o.UpdatedAt) } data-until={ millis(deadline(o)) } style={ fmt.Sprintf("width: %.0f%%", progress(o)*100) }></i></div>
+		</span>
+	</a>
+	if o.Status != models.Delivered {
+		<div class="bar"><i data-since={ millis(o.UpdatedAt) } data-until={ millis(deadline(o)) } style={ fmt.Sprintf("width: %.0f%%", progress(o)*100) }></i></div>
+	}
+}
+
+templ LineOrders(b Board, orders []models.Order, me string) {
+	for _, o := range orders {
+		@lineOrder(b, o, o.GuestID == me)
+	}
+}
+
+templ lineOrder(b Board, o models.Order, mine bool) {
+	<article id={ fmt.Sprintf("order-%d", o.ID) } class="za">
+		if mine {
+			@orderLabel(o, true)
+		} else {
+			@b.labels[o.ID]()
 		}
 		switch  {
 			case o.Status == models.Waiting:
 				@claim(postURL("/kitchen/%d", o.ID), "Accept", o)
 			case o.Status == models.Ready:
 				@claim(postURL("/drive/%d", o.ID), "Take it", o)
-			case o.GuestID == guest(ctx).ID && rateable(o):
+			case mine && Rateable(o):
 				<form class="rate" method="post" action={ postURL("/orders/%d/rating", o.ID) } { stay()... }>
 					@CSRFField(ctx)
 					<span>Rate it</span>
@@ -101,7 +121,7 @@ templ lineOrder(o models.Order) {
 						<button name="rating" value={ strconv.Itoa(n) } aria-label={ fmt.Sprintf("%d of 5", n) }>{ strconv.Itoa(n) }</button>
 					}
 				</form>
-			case o.GuestID == guest(ctx).ID && o.Rating > 0:
+			case mine && o.Rating > 0:
 				<p class="small">You rated it { strconv.FormatInt(o.Rating, 10) } out of 5.</p>
 		}
 	</article>
@@ -135,7 +155,7 @@ templ countdown(o models.Order) {
 	<span data-until={ millis(deadline(o)) }>{ secs(max(time.Until(deadline(o)), 0) + 999*time.Millisecond) }</span>
 }
 
-templ Totals(b Board) {
+templ totals(b Board) {
 	<span id="totals" class="totals">
 		<span><b>{ strconv.Itoa(b.Open) }</b> <small>open</small></span>
 		<span><b>{ strconv.FormatInt(b.Delivered, 10) }</b> <small>delivered</small></span>
@@ -145,7 +165,7 @@ templ Totals(b Board) {
 }
 
 templ StoreLive(b Board) {
-	@Totals(b)
+	@b.Totals()
 	@LineLive(b)
 }
 

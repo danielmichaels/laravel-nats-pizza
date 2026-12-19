@@ -14,7 +14,7 @@ type Page struct {
 	Title  string
 	Nav    string
 	Stream string
-	Totals *Board
+	Totals templ.Component
 }
 
 const restoreView = `(() => { const r = document.documentElement; try { const t = localStorage.getItem('pizza-theme'); if (t === 'light' || t === 'dark') r.dataset.theme = t; const d = (localStorage.getItem('pizza-dock') || '').split(' '); r.toggleAttribute('data-wire', d.includes('wire')); r.toggleAttribute('data-map', d.includes('map')) } catch {} })()`
@@ -50,7 +50,7 @@ templ AppLayout(p Page) {
 		}
 	} else {
 		@document(p) {
-			@Scene(pizza.SeasonAt(time.Now()))
+			@cachedScene(pizza.SeasonAt(time.Now()))
 			@nav(p)
 			@pageMain(p) {
 				{ children... }
@@ -71,7 +71,7 @@ templ nav(p Page) {
 			@tab(p, "stats", "/stats", "Stats")
 		</nav>
 		if p.Totals != nil {
-			@Totals(*p.Totals)
+			@p.Totals
 		}
 		<span class="me" title="Your guest name"><i aria-hidden="true">{ initials(guest(ctx).Name) }</i>{ guest(ctx).Name }</span>
 		<button type="button" class="icon theme">
@@ -98,7 +98,7 @@ templ tab(p Page, name, href, label string) {
 templ pageMain(p Page) {
 	<main id="page">
 		if p.Stream != "" {
-			<div id="stream" hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup'})" }></div>
+			<div id={ "stream-" + nonce() } hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup'})" }></div>
 		}
 		@Flash(status(ctx))
 		{ children... }

@@ -51,17 +51,21 @@ type requestKey struct{}
 // Render renders the component into an HTML response. It renders into
 // memory first, so an error becomes an error page, not half a page.
 func Render(r *web.Request, c templ.Component) *web.Response {
-	html, err := Fragment(r, c)
-	if err != nil {
-		return web.Fail(err)
+	html := templ.GetBuffer()
+	defer templ.ReleaseBuffer(html)
+	if err := c.Render(context.WithValue(r, requestKey{}, r), html); err != nil {
+		return web.Fail(fmt.Errorf("views: render: %w", err))
 	}
-	return web.HTML(html)
+	res := web.HTML("")
+	res.Body = bytes.Clone(html.Bytes())
+	return res
 }
 
 // Fragment renders the component to a string, such as for an SSE patch.
 func Fragment(r *web.Request, c templ.Component) (string, error) {
-	var html bytes.Buffer
-	if err := c.Render(context.WithValue(r, requestKey{}, r), &html); err != nil {
+	html := templ.GetBuffer()
+	defer templ.ReleaseBuffer(html)
+	if err := c.Render(context.WithValue(r, requestKey{}, r), html); err != nil {
 		return "", fmt.Errorf("views: render: %w", err)
 	}
 	return html.String(), nil
@@ -119,10 +123,9 @@ func Asset(ctx context.Context, path string) string {
 	return url
 }
 
-// stay makes a form post with Datastar and morph the page it redirects back
-// to. Use it only on forms that return to the page they are on.
+// The stream owns the board. Form redirects only refresh the flash and menu nonces.
 func stay() templ.Attributes {
-	return templ.Attributes{"data-on:submit__prevent": "@post(el.action, {contentType: 'form'})"}
+	return templ.Attributes{"data-on:submit__prevent": "@post(el.action, {contentType: 'form', headers: {'X-Store-Form': 'true'}})"}
 }
 
 // navigate makes a link swap in its page without reloading the nav and the
@@ -194,14 +197,39 @@ type Board struct {
 	Till      pizza.Till
 	Lanes     []Lane
 	Recent    []models.Order
+
+	Totals func() templ.Component
+	Stats  func() templ.Component
+	labels map[int64]func() templ.Component
 }
 
 const deliveredShown = 3
 
-func delivered(recent []models.Order, g *pizza.Guest) []models.Order {
+func (b Board) WithSharedViews() Board {
+	b.Totals = shared(totals(b))
+	b.Stats = shared(stats(b))
+	b.labels = make(map[int64]func() templ.Component, b.Open+deliveredShown)
+	for _, lane := range b.Lanes {
+		for _, o := range lane.Orders {
+			b.labels[o.ID] = shared(orderLabel(o, false))
+		}
+	}
+	for _, o := range b.Recent[:min(len(b.Recent), deliveredShown)] {
+		b.labels[o.ID] = shared(orderLabel(o, false))
+	}
+	return b
+}
+
+func (b Board) ForGuest(id string) []Lane {
+	return append(b.Lanes[:len(b.Lanes):len(b.Lanes)], Lane{
+		Stage: models.Delivered, Title: "Delivered", Empty: "No deliveries yet.", Orders: delivered(b.Recent, id),
+	})
+}
+
+func delivered(recent []models.Order, id string) []models.Order {
 	var shown []models.Order
 	for i, o := range recent {
-		if i < deliveredShown || o.GuestID == g.ID && rateable(o) {
+		if i < deliveredShown || o.GuestID == id && Rateable(o) {
 			shown = append(shown, o)
 		}
 	}
@@ -232,14 +260,29 @@ type Car struct {
 	House   int
 }
 
-// emptyCity is the map with no cars, which is the same on every page.
-var emptyCity = sync.OnceValue(func() templ.Component {
-	var html strings.Builder
-	if err := city(nil).Render(context.Background(), &html); err != nil {
-		panic(err)
+var emptyCity = shared(city(nil))
+
+var scenes sync.Map
+
+func cachedScene(s *pizza.Season) templ.Component {
+	if s == nil {
+		return templ.NopComponent
 	}
-	return templ.Raw(html.String())
-})
+	scene, ok := scenes.Load(s.Slug)
+	if !ok {
+		scene, _ = scenes.LoadOrStore(s.Slug, shared(Scene(s)))
+	}
+	return scene.(func() templ.Component)()
+}
+
+// Shared components render without a request so they cannot read a guest or token.
+func shared(c templ.Component) func() templ.Component {
+	return sync.OnceValue(func() templ.Component {
+		var html strings.Builder
+		err := c.Render(context.Background(), &html)
+		return templ.Raw(html.String(), err)
+	})
+}
 
 func house(i int) pizza.House { return pizza.Houses[i%len(pizza.Houses)] }
 
@@ -270,7 +313,7 @@ func progress(o models.Order) float64 {
 	return min(float64(o.Age())/float64(limit), 1)
 }
 
-// rateable reports whether the guest can still rate the delivered order.
-func rateable(o models.Order) bool {
+// Rateable reports whether the guest can still rate the delivered order.
+func Rateable(o models.Order) bool {
 	return o.Status == models.Delivered && o.Rating == 0 && o.DeliveredAt != nil && time.Since(*o.DeliveredAt) < pizza.RateWithin
 }

@@ -3,15 +3,106 @@ package handlers
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
+	"go.laravel.com/session"
+	"go.laravel.com/web"
+
 	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
+
+func TestStatsSharesPresenceButMarksOnlyTheViewersOwnTabs(t *testing.T) {
+	u := &update{online: sync.OnceValues(func() (presencePatch, error) {
+		return renderPresence(nil, []pizza.Presence{
+			{GuestID: "private-a", Name: "Sam", Conn: "secret-tab"},
+			{GuestID: "private-b", Name: "Sam"},
+			{GuestID: "private-a", Name: "Sam"},
+		})
+	})}
+	for guest, selector := range map[string]string{
+		"private-a": "#online tbody tr:nth-child(1) td:first-child,#online tbody tr:nth-child(3) td:first-child",
+		"private-b": "#online tbody tr:nth-child(2) td:first-child",
+	} {
+		v := viewer{page: "stats", guestID: guest, last: time.Now()}
+		var events []string
+		err := v.write(nil, batch{tick: u}, func(e web.Event) error {
+			events = append(events, e.Data.(string))
+			return nil
+		}, nil)
+		if err != nil || len(events) != 2 || strings.Count(events[0], "Sam") != 3 || strings.Contains(events[0], "you-badge") {
+			t.Fatalf("unexpected presence events: %v, %v", events, err)
+		}
+		for _, secret := range []string{"private-", "secret-tab"} {
+			if strings.Contains(events[0]+events[1], secret) {
+				t.Fatal("presence exposed a private identifier")
+			}
+		}
+		if !strings.HasPrefix(events[1], "selector "+selector+"\nmode append\n") || !strings.Contains(events[1], "you-badge") {
+			t.Fatalf("wrong badges for %s: %s", guest, events[1])
+		}
+	}
+}
+
+func TestPresencePatchesKeepExistingTabsAndTheirBadges(t *testing.T) {
+	left := pizza.Presence{Conn: "left"}
+	kept := pizza.Presence{Conn: "kept", GuestID: "me", Name: "Existing"}
+	joined := pizza.Presence{Conn: "joined", GuestID: "me", Name: "New"}
+	p, err := renderPresence([]pizza.Presence{left, kept}, []pizza.Presence{joined, kept})
+	if err != nil || len(p.events) != 2 {
+		t.Fatalf("presence update: %v, %v", p.events, err)
+	}
+	remove, insert := p.events[0].Data.(string), p.events[1].Data.(string)
+	if !strings.Contains(remove, "tr:nth-of-type(1)\nmode remove") || !strings.Contains(insert, "tr:nth-of-type(1)\nmode before") ||
+		!strings.Contains(insert, "New") || strings.Contains(insert, "Existing") || len(p.rows["me"]) != 1 {
+		t.Fatalf("unexpected tab replacement: %+v", p)
+	}
+}
+
+func TestStorePatchesOnlyTheMovedOrderWithEachViewersToken(t *testing.T) {
+	o := models.Order{ID: 7, GuestID: "owner", Status: models.Baking, UpdatedAt: time.Now()}
+	other := models.Order{ID: 8, Status: models.Baking, UpdatedAt: time.Now()}
+	before := views.Board{Open: 2, Lanes: []views.Lane{{Stage: models.Baking, Orders: []models.Order{o, other}}, {Stage: models.Ready}}}.WithSharedViews()
+	o.Status = models.Ready
+	after := views.Board{Open: 2, Lanes: []views.Lane{{Stage: models.Baking, Orders: []models.Order{other}}, {Stage: models.Ready, Orders: []models.Order{o}}}}.WithSharedViews()
+	for _, id := range []string{"guest", "owner"} {
+		r := web.NewRequest(httptest.NewRequest("GET", "/stream", nil))
+		r.SetSession(session.New("", nil))
+		r.Session().Put("guest_id", id)
+		r.Session().Put("guest_name", "Alex")
+		v := viewer{guestID: id}
+		var output strings.Builder
+		send := func(e web.Event) error { output.WriteString(e.Data.(string)); return nil }
+		patch := func(c templ.Component) error {
+			html, err := views.Fragment(r, c)
+			output.WriteString(html)
+			return err
+		}
+		if err := v.storeChanges(r, before, send, patch); err != nil {
+			t.Fatal(err)
+		}
+		output.Reset()
+		if err := v.storeChanges(r, after, send, patch); err != nil {
+			t.Fatal(err)
+		}
+		got := output.String()
+		if !strings.Contains(got, "#lane-baking > article:nth-of-type(1)\nmode remove") || !strings.Contains(got, "#lane-ready\nmode append") ||
+			strings.Contains(got, "order-8") || strings.Contains(got, "Yours") != (id == "owner") || !strings.Contains(got, r.Session().Token()) {
+			t.Fatal("incorrect move, guest label or CSRF field")
+		}
+		output.Reset()
+		if err := v.storeChanges(r, after, send, patch); err != nil || output.Len() != 0 {
+			t.Fatal("unchanged board sent a patch")
+		}
+	}
+}
 
 func TestSharedWireDropsOnlyStalledViewer(t *testing.T) {
 	slow, fast := make(chan batch, 1), make(chan batch, 1)

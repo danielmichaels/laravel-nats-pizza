@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
+	"go.laravel.com/workflow"
 
 	laravelnats "github.com/danielmichaels/laravel-nats"
 
@@ -132,7 +133,7 @@ func Stream(r *web.Request) *web.Response {
 			if err := checkOrder(); err != nil {
 				return err
 			}
-			v := viewer{page: page, orderID: orderID}
+			v := viewer{page: page, orderID: orderID, guestID: g.ID}
 			if page != "stats" {
 				if err := v.write(r, batch{tick: &update{}}, send, patch); err != nil {
 					if errors.Is(err, errOrderGone) {
@@ -175,8 +176,14 @@ func Stream(r *web.Request) *web.Response {
 type viewer struct {
 	page    string
 	orderID int64
+	guestID string
 	last    time.Time
 	cars    web.Event
+	store   storeState
+	online  bool
+	run     workflow.RunID
+	status  workflow.Status
+	steps   []workflow.StepInfo
 	// behind is true when the viewer last got a board that a newer order
 	// event had already replaced.
 	behind bool
@@ -204,6 +211,27 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		}
 		v.cars = u.cars
 	}
+	if v.page == "stats" && u.online != nil {
+		render := u.online
+		if v.online {
+			render = u.changes
+		}
+		p, err := render()
+		if err != nil {
+			return err
+		}
+		for _, e := range p.events {
+			if err := send(e); err != nil {
+				return err
+			}
+		}
+		v.online = true
+		if rows := p.rows[v.guestID]; len(rows) > 0 {
+			if err := send(patchEvent(`<span class="you-badge">you</span>`, strings.Join(rows, ","), "append")); err != nil {
+				return err
+			}
+		}
+	}
 	if time.Since(v.last) < 5*time.Second && !v.refresh(u) {
 		return nil
 	}
@@ -215,14 +243,14 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 			return err
 		}
 		v.behind = !current
-		return patch(views.StoreLive(b))
+		return v.storeChanges(r, b, send, patch)
 	case "stats":
 		b, current, err := boards.get(r, loadBoard)
 		if err != nil {
 			return err
 		}
 		v.behind = !current
-		return patch(views.StatsLive(b, u.online))
+		return patch(b.Stats())
 	case "run":
 		order, err := model.Find[models.Order](r, v.orderID)
 		if db.IsNotFound(err) {
@@ -235,7 +263,37 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		if err != nil {
 			return err
 		}
-		return patch(views.RunLive(order, run, found))
+		if !found || v.run != run.ID || len(run.Steps) < len(v.steps) {
+			v.run, v.status, v.steps = run.ID, run.Status, run.Steps
+			return patch(views.RunLive(order, run, found))
+		}
+		// A paragraph and table rows need separate HTML parsing contexts.
+		if v.status != run.Status {
+			if err := patch(views.RunStatus(run)); err != nil {
+				return err
+			}
+		}
+		var changed, added []templ.Component
+		for i, step := range run.Steps {
+			if i >= len(v.steps) {
+				added = append(added, views.RunStep(i, step))
+			} else if step != v.steps[i] || step.FinishedAt.IsZero() && !step.WakeAt.IsZero() {
+				changed = append(changed, views.RunStep(i, step))
+			}
+		}
+		v.status, v.steps = run.Status, run.Steps
+		if len(changed) > 0 {
+			if err := patch(templ.Join(changed...)); err != nil {
+				return err
+			}
+		}
+		if len(added) > 0 {
+			html, err := views.Fragment(r, templ.Join(added...))
+			if err != nil {
+				return err
+			}
+			return send(patchEvent(html, "#run-steps", "append"))
+		}
 	}
 	return nil
 }
@@ -245,9 +303,7 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 // and pages that got an old board while a newer one loaded.
 func (v *viewer) refresh(u *update) bool {
 	switch v.page {
-	case "stats":
-		return u.presenceChanged || len(u.changed) > 0 || v.behind
-	case "store":
+	case "stats", "store":
 		return len(u.changed) > 0 || v.behind
 	case "run":
 		_, ok := u.changed[v.orderID]
@@ -259,17 +315,20 @@ func (v *viewer) refresh(u *update) bool {
 // patchEvent is a Datastar patch-elements event. Each line of the HTML
 // goes on its own elements data line.
 func patchEvent(html, selector, mode string) web.Event {
-	var lines []string
+	var data strings.Builder
+	data.Grow(len(html) + len(selector) + len(mode) + 32)
 	if selector != "" {
-		lines = append(lines, "selector "+selector)
+		data.WriteString("selector " + selector + "\n")
 	}
 	if mode != "" {
-		lines = append(lines, "mode "+mode)
+		data.WriteString("mode " + mode + "\n")
 	}
 	if html != "" {
-		for _, line := range strings.Split(html, "\n") {
-			lines = append(lines, "elements "+line)
+		for line := range strings.SplitSeq(html, "\n") {
+			data.WriteString("elements ")
+			data.WriteString(line)
+			data.WriteByte('\n')
 		}
 	}
-	return web.Event{Name: "datastar-patch-elements", Data: strings.Join(lines, "\n")}
+	return web.Event{Name: "datastar-patch-elements", Data: strings.TrimSuffix(data.String(), "\n")}
 }

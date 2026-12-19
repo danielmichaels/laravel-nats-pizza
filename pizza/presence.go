@@ -120,6 +120,11 @@ func (o Online) List() []Presence {
 	for _, p := range o {
 		out = append(out, p)
 	}
-	slices.SortFunc(out, func(a, b Presence) int { return a.Since.Compare(b.Since) })
+	slices.SortFunc(out, func(a, b Presence) int {
+		if order := a.Since.Compare(b.Since); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Conn, b.Conn)
+	})
 	return out
 }

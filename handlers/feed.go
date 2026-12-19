@@ -42,11 +42,58 @@ type batch struct {
 }
 
 type update struct {
-	rate, cars      web.Event
-	online          []pizza.Presence
-	presenceChanged bool
-	changed         map[int64]string
-	rejected        map[string]bool
+	rate, cars web.Event
+	online     func() (presencePatch, error)
+	changes    func() (presencePatch, error)
+	changed    map[int64]string
+	rejected   map[string]bool
+}
+
+type presencePatch struct {
+	events []web.Event
+	rows   map[string][]string
+}
+
+func renderPresence(old, list []pizza.Presence) (presencePatch, error) {
+	p := presencePatch{rows: make(map[string][]string)}
+	mark := func(start, end int) {
+		for i := start; i < end; i++ {
+			id := list[i].GuestID
+			selector := fmt.Sprintf("#online tbody tr:nth-child(%d) td:first-child", i+1)
+			p.rows[id] = append(p.rows[id], selector)
+		}
+	}
+	if old == nil {
+		mark(0, len(list))
+		table, err := publicPatch(views.Online(list))
+		p.events = []web.Event{table}
+		return p, err
+	}
+	keys := func(rows []pizza.Presence) []string {
+		ids := make([]string, len(rows))
+		for i, row := range rows {
+			ids[i] = row.Conn
+		}
+		return ids
+	}
+	events, err := rowChanges("#online-rows", "tr", keys(old), keys(list), func(start, end int) (string, error) {
+		mark(start, end)
+		var html strings.Builder
+		err := views.OnlineRows(list[start:end]).Render(context.Background(), &html)
+		return html.String(), err
+	})
+	if err != nil {
+		return presencePatch{}, err
+	}
+	p.events = events
+	if len(old) != len(list) {
+		count, err := publicPatch(views.OnlineCount(len(list)))
+		if err != nil {
+			return presencePatch{}, err
+		}
+		p.events = append(p.events, count)
+	}
+	return p, nil
 }
 
 func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
@@ -137,7 +184,7 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 	report := time.NewTicker(time.Minute)
 	defer report.Stop()
 	online := pizza.Online{}
-	var list []pizza.Presence
+	var previous []pizza.Presence
 	presenceDirty := true
 	cars := map[int64]views.Car{}
 	seen := map[int64]time.Time{}
@@ -211,7 +258,7 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 			}
 			if len(changed) > 0 {
 				boards.invalidate()
-				b.send(batch{tick: &update{cars: carPatch, online: list, changed: changed}})
+				b.send(batch{tick: &update{cars: carPatch, changed: changed}})
 				changed = make(map[int64]string)
 			}
 		case <-second.C:
@@ -224,9 +271,6 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 			wire.reset()
 			if online.Prune() {
 				presenceDirty = true
-			}
-			if presenceDirty {
-				list = online.List()
 			}
 			for id, t := range seen {
 				if time.Since(t) > 3*time.Second {
@@ -247,7 +291,14 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				}
 				mapDirty = false
 			}
-			b.send(batch{tick: &update{rate: rate, cars: carPatch, online: list, presenceChanged: presenceDirty, rejected: rejected}})
+			u := &update{rate: rate, cars: carPatch, rejected: rejected}
+			if presenceDirty {
+				old, list := previous, online.List()
+				u.online = sync.OnceValues(func() (presencePatch, error) { return renderPresence(nil, list) })
+				u.changes = sync.OnceValues(func() (presencePatch, error) { return renderPresence(old, list) })
+				previous = list
+			}
+			b.send(batch{tick: u})
 			rejected = nil
 			presenceDirty = false
 		case <-report.C:

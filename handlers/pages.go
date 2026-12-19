@@ -73,7 +73,7 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 		i := lane[o.Status]
 		b.Lanes[i].Orders = append(b.Lanes[i].Orders, o)
 	}
-	return b, nil
+	return b.WithSharedViews(), nil
 }
 
 var (

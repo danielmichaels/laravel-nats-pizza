@@ -122,6 +122,7 @@ main { padding: 20px 24px 80px; }
 .s-delivering { --dot: var(--s-delivering); }
 .s-delivered { --dot: var(--s-delivered); }
 .none { padding: 18px 8px; border: 1px dashed var(--line); border-radius: 10px; color: var(--faint); font-size: 13.5px; text-align: center; }
+.lane > .none:not(:last-child) { display: none; }
 .za { display: grid; gap: 10px; padding: 10px 12px 12px; border-radius: 10px; background: var(--card); box-shadow: 0 1px 2px var(--shade); }
 .hd { display: flex; align-items: center; gap: 10px; font-size: 12.5px; line-height: 1.3; text-decoration: none; }
 .hd b { display: block; font-size: 14.5px; font-weight: 600; }
