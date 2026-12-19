@@ -63,15 +63,16 @@ templ Scene(s *pizza.Season) {
 				<path class="wire" d={ wire() }></path>
 				switch s.Slug {
 					case "christmas":
-						for _, h := range hangs(4) {
-							<g transform={ at(h, h.Angle) + " scale(1.25)" }>
-								<g class={ "bulb", fmt.Sprintf("c%d", h.N%4) } style={ delay(h) }>
-									<circle class="halo" cy="9" r="9"></circle>
-									<path class="glass" d="M0 3C3.6 3 4.2 8 3.2 11 2.4 13.5 1.2 15 0 15-1.2 15-2.4 13.5-3.2 11-4.2 8-3.6 3 0 3Z"></path>
-									<path class="shine" d="M-1.4 6c-.6 1.2-.7 2.7-.4 4"></path>
-									<rect class="cap" x="-2.2" y="-.6" width="4.4" height="4.2" rx="1"></rect>
-								</g>
+						<defs>
+							<g id="garland-bulb" transform="scale(1.25)">
+								<circle class="halo" cy="9" r="9"></circle>
+								<path class="glass" d="M0 3C3.6 3 4.2 8 3.2 11 2.4 13.5 1.2 15 0 15-1.2 15-2.4 13.5-3.2 11-4.2 8-3.6 3 0 3Z"></path>
+								<path class="shine" d="M-1.4 6c-.6 1.2-.7 2.7-.4 4"></path>
+								<rect class="cap" x="-2.2" y="-.6" width="4.4" height="4.2" rx="1"></rect>
 							</g>
+						</defs>
+						for _, h := range hangs(4) {
+							<use href="#garland-bulb" transform={ at(h, h.Angle) } class={ "bulb", fmt.Sprintf("c%d", h.N%4) } style={ delay(h) }></use>
 						}
 					case "easter":
 						for _, h := range hangs(3) {

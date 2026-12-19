@@ -14,6 +14,9 @@ var All = []db.Migration{
 	{Name: "2026_12_17_000000_create_workflow_tables", Run: workflow.CreateTables},
 	{Name: "2026_12_17_000001_create_orders_table", Run: createOrdersTable},
 	{Name: "2026_12_18_000001_index_order_forms_and_deliveries", Run: indexOrders},
+	{Name: "2026_12_19_000001_add_receipt_text", Run: func(ctx context.Context) error {
+		return schema.Alter(ctx, "orders", func(table *schema.Blueprint) { table.Text("receipt_text").Nullable() })
+	}},
 }
 
 func createOrdersTable(ctx context.Context) error {

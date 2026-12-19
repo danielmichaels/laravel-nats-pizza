@@ -30,6 +30,7 @@ type Order struct {
 	Rating         int64      `json:"rating" db:",default"`
 	RunID          string     `json:"run_id" db:",default"`
 	ReceiptAt      *time.Time `json:"receipt_at"`
+	ReceiptText    *string    `json:"-"`
 	DeliveredAt    *time.Time `json:"delivered_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`

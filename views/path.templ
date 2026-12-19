@@ -1,0 +1,182 @@
+package views
+
+import (
+	"strconv"
+
+	"go.laravel.com/workflow"
+
+	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+)
+
+templ MessagePath(o models.Order, run workflow.RunInfo, found bool) {
+	<section id="message-path" class="message-path" aria-label="Order message path">
+		<h2>Message path <small class="soft">Laravel for Go → laravel-nats</small></h2>
+		<div class="path-start">
+			<div class="hop k-queue">
+				@sourceButton("place", "Queue · JetStream", "place order")
+				<div class="mono">{ (pizza.PlaceOrder{}).JobName() }</div>
+				A worker takes the order from the default queue.
+			</div>
+			<div class="hop k-request">
+				<path-packet aria-hidden="true"></path-packet>
+				@sourceButton("quote", "Request / reply · Core NATS", "pricing")
+				<div class="mono">{ pizza.SubjectQuote }</div>
+				The worker asks for a quote, with menu pricing as a fallback.
+			</div>
+			<div class="hop k-miss">
+				<path-packet aria-hidden="true"></path-packet>
+				@sourceButton("save", "Transaction · SQLite", "order transaction")
+				<div class="mono">{ money(o.Cents) } · order saved</div>
+				Laravel saves the order, outbox event and workflow together.
+			</div>
+		</div>
+		<div class="path-fork">
+			<div>
+				<div class="hop k-durable">
+					<path-packet aria-hidden="true"></path-packet>
+					@sourceButton("placed", "Event · JetStream", "order placed event")
+					<div class="mono">{ pizza.SubjectPlaced }</div>
+					The outbox publishes the event to two durable subscribers.
+				</div>
+				<div class="path-children">
+					<div class="hop k-queue">
+						@sourceButton("receipt", "Queue · JetStream", "receipt job")
+						<div class="mono">{ (pizza.PrintReceipt{}).JobName() }</div>
+						if o.ReceiptAt != nil {
+							<path-packet aria-hidden="true"></path-packet>
+							Receipt job complete. JetStream drops duplicate jobs.
+						} else {
+							Waiting for the receipt job to print.
+						}
+					</div>
+					<div class="hop k-kv">
+						<path-packet aria-hidden="true"></path-packet>
+						@sourceButton("till", "Cache · JetStream KV", "till cache")
+						<div class="mono">till.totals.v2</div>
+						The till adds the sale using compare-and-swap.
+					</div>
+				</div>
+			</div>
+			<div>
+				<div class="hop k-core">
+					<path-packet aria-hidden="true"></path-packet>
+					@sourceButton("workflow", "Workflow · NATS queue", "delivery workflow")
+					<div class="mono advance">
+						<span>laravel.workflow.advance</span>
+						<i aria-hidden="true"><path-packet id={ "advance-" + strconv.Itoa(len(run.Steps)) }></path-packet></i>
+						{ (pizza.Deliver{}).WorkflowName() }
+					</div>
+					@workflowPosition(o, run, found)
+				</div>
+				<div class={ "path-next", templ.KV("future", o.Status != models.Delivered) }>
+					<div class="hop k-durable">
+						if o.Status == models.Delivered {
+							<path-packet aria-hidden="true"></path-packet>
+						}
+						@sourceButton("delivered", "Event · JetStream", "delivery event")
+						<div class="mono">{ pizza.SubjectDelivered }</div>
+						if o.Status == models.Delivered {
+							Delivered. Laravel saved the event at handover.
+						} else {
+							At handover, Laravel saves the delivery event.
+						}
+					</div>
+					<div class="hop k-kv">
+						if o.Status == models.Delivered {
+							<path-packet aria-hidden="true"></path-packet>
+						}
+						@sourceButton("stats", "Cache · JetStream KV", "delivery stats cache")
+						<div class="mono">stats.totals</div>
+						The stats subscriber updates the delivery count and time.
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+}
+
+templ sourceButton(id, label, name string) {
+	<strong>
+		{ label }
+		<button type="button" aria-label={ "View Go code for " + name } aria-haspopup="dialog" aria-controls={ "source-" + id }>&lt;/&gt;</button>
+	</strong>
+}
+
+templ sourceDialogs() {
+	for _, example := range examples {
+		<dialog
+			id={ "source-" + example.id }
+			class="source"
+			aria-label={ example.title }
+			data-on:toggle={ "if (el.open && !el.querySelector('pre')) @get('/source/" + example.id + "', {retry: 'never'})" }
+			data-indicator={ "_loading" + example.id }
+		>
+			<header class="wd-h">
+				<h2>{ example.title }</h2>
+				<form method="dialog"><button class="chip">Close</button></form>
+			</header>
+			<div id={ "code-" + example.id } role="status">
+				<p data-text={ "$_loading" + example.id + " ? 'Loading code…' : 'Could not load code. Close and reopen to retry.'" }>Loading code…</p>
+			</div>
+		</dialog>
+	}
+}
+
+templ sourceCode(id string, parts []excerpt) {
+	<div id={ "code-" + id }>
+		for _, part := range parts {
+			{{ code, url := part.read() }}
+			<a class="mono" href={ url } target="_blank" rel="noopener noreferrer">{ part.file } ↗</a>
+			if code != "" {
+				<pre>
+					for _, span := range highlightGo(code) {
+						if span.class == "" {
+							{ span.text }
+						} else {
+							<span class={ span.class }>{ span.text }</span>
+						}
+					}
+				</pre>
+			} else {
+				<p>Open the file on GitHub to see this code.</p>
+			}
+		}
+	</div>
+}
+
+templ workflowPosition(o models.Order, run workflow.RunInfo, found bool) {
+	if !found {
+		Starting…
+	} else if run.Status == workflow.Completed {
+		if o.Rating > 0 {
+			Complete. Rating saved.
+		} else {
+			Complete. The rating window closed.
+		}
+	} else if run.Status == workflow.Waiting && len(run.Steps) > 0 {
+		{{ step := run.Steps[len(run.Steps)-1] }}
+		<b class="path-now">
+			switch step.Name {
+				case string(pizza.KitchenToken(o.ID)):
+					Waiting for a cook
+				case string(pizza.DriverToken(o.ID)):
+					Waiting for a driver
+				case string(pizza.RatingToken(o.ID)):
+					Waiting for a rating
+				case "bake":
+					Baking
+				case "drive":
+					Driving
+				default:
+					{ step.Name }
+			}
+		</b>
+		if !step.WakeAt.IsZero() {
+			{ "· Delayed job wakes in " }
+			@countdown(step.WakeAt)
+		}
+	} else {
+		Run status: { string(run.Status) }
+	}
+}

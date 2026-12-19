@@ -4,8 +4,10 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"go.laravel.com/cache"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
@@ -82,6 +84,32 @@ func TestOrderFormAndWorkerRetriesCreateOneOrder(t *testing.T) {
 		submit("3123456789abcdef", "Slow down")
 	}
 	guest.AssertDatabaseCount("orders", 3)
+}
+
+func TestReceiptKeepsTheOriginalAmountsForItsOwner(t *testing.T) {
+	guest := orderClient(t)
+	ctx := guest.Context()
+	o := models.Order{GuestID: "owner-private", GuestName: "Saucy Chef", PizzaName: "Pepperoni", PizzaCents: 1350, SurchargeCents: 135, DeliveryCents: 290, Cents: 1775}
+	if err := model.Create(ctx, &o); err != nil {
+		t.Fatal(err)
+	}
+	path := "/orders/" + strconv.FormatInt(o.ID, 10) + "/receipt"
+	guest.WithSession(map[string]any{"guest_id": o.GuestID, "guest_name": o.GuestName}).Get(path).AssertSee("not available yet").AssertDontSee("Print receipt")
+	job := pizza.PrintReceipt{OrderID: o.ID}
+	guest.Attempt(job).AssertSucceeded()
+	guest.Refresh(&o)
+	issued := o.ReceiptAt
+	if err := model.Update(ctx, &o, db.Values{"pizza_name": "Changed", "cents": 999}); err != nil {
+		t.Fatal(err)
+	}
+	guest.Travel(time.Hour)
+	guest.Attempt(job).AssertSucceeded()
+	guest.Refresh(&o)
+	if issued == nil || o.ReceiptAt == nil || !issued.Equal(*o.ReceiptAt) {
+		t.Fatal("retry changed the issue time")
+	}
+	guest.Get(path).AssertOK().AssertHeader("Cache-Control", "private, no-store").AssertSee("Pepperoni").AssertSee("$13.50").AssertSee("$1.35").AssertSee("$2.90").AssertSee("$17.75").AssertDontSee(o.GuestID)
+	guest.NewBrowser().Get(path).AssertNotFound()
 }
 
 func TestLastSlotAndQueuedRejection(t *testing.T) {

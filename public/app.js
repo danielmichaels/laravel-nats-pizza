@@ -29,6 +29,44 @@
 	narrow.addEventListener('change', showDocks)
 	showDocks()
 
+	customElements.define('path-packet', class extends HTMLElement {
+		connectedCallback() {
+			if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+			requestAnimationFrame((now) => {
+				if (!this.isConnected) return
+				const map = this.closest('.message-path')
+				map.openedAt ??= now
+				const elapsed = now - map.openedAt
+				const node = this.parentElement
+				const { width, height, top, left } = node.getBoundingClientRect()
+				const vertical = matchMedia('(max-width: 650px)').matches
+				const down = `M${width / 2} -23 V0`
+				const travel = (route, start, duration) => {
+					const delay = Math.max(0, start - elapsed)
+					this.animate({
+						offsetPath: [`path('${route}')`, `path('${route}')`],
+						offsetDistance: ['0%', '100%'], opacity: [0, 1, 1, 1, 0],
+					}, { delay, duration, easing: 'ease-in-out' })
+				}
+				if (node.closest('.advance')) {
+					travel(`M0 0 L${width} ${height}`, 2000, 700)
+				} else if (node.closest('.path-start')) {
+					travel(vertical ? down : `M-29 ${height / 2} H0`, node.nextElementSibling ? 0 : 550, 550)
+				} else if (node.closest('.path-children')) {
+					const branch = node.parentElement.getBoundingClientRect()
+					travel(`M-29 ${branch.top - top} V${height / 2} H0`, 2000, node.nextElementSibling ? 650 : 950)
+				} else if (node.closest('.path-next')) {
+					const handover = Math.max(2000, elapsed) + 700
+					travel(down, handover + (node.nextElementSibling ? 0 : 550), 550)
+				} else {
+					const fork = node.closest('.path-fork').getBoundingClientRect()
+					travel(vertical ? `M-27 ${fork.top - top} V24 H0` :
+						`M${fork.left + fork.width * .84 - left} -37 V-21 H${width / 2} V0`, 1100, 900)
+				}
+			})
+		}
+	})
+
 	const panel = $('wire-detail')
 	const part = (selector) => panel.querySelector(selector)
 	let opener = null
@@ -58,6 +96,13 @@
 	}
 
 	document.addEventListener('click', (e) => {
+		const source = e.target.closest('.hop button')
+		if (source) {
+			const dialog = $(source.getAttribute('aria-controls'))
+			dialog.showModal()
+			dialog.scrollTop = 0
+			return
+		}
 		if (e.target.closest('.theme')) return switchTheme()
 		if (e.target.closest('.wd-close')) return closeRow()
 		const peek = e.target.closest('.peek')
@@ -145,7 +190,7 @@
 		return Date.now() - skew
 	}
 	setInterval(() => {
-		const live = $('line-live')
+		const live = $('line-live') || $('run-live')
 		if (!live) return
 		const now = serverTime(live)
 		for (const el of live.querySelectorAll('[data-until]')) {

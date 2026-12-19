@@ -138,9 +138,9 @@ templ orderNote(o models.Order) {
 	switch o.Status {
 		case models.Waiting:
 			bot in 
-			@countdown(o)
+			@countdown(deadline(o))
 		case models.Baking:
-			@countdown(o)
+			@countdown(deadline(o))
 			left
 		case models.Delivered:
 			if o.DeliveredAt != nil {
@@ -151,8 +151,8 @@ templ orderNote(o models.Order) {
 	}
 }
 
-templ countdown(o models.Order) {
-	<span data-until={ millis(deadline(o)) }>{ secs(max(time.Until(deadline(o)), 0) + 999*time.Millisecond) }</span>
+templ countdown(until time.Time) {
+	<span data-until={ millis(until) }>{ secs(max(time.Until(until), 0) + 999*time.Millisecond) }</span>
 }
 
 templ totals(b Board) {

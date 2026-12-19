@@ -174,16 +174,19 @@ func Stream(r *web.Request) *web.Response {
 }
 
 type viewer struct {
-	page    string
-	orderID int64
-	guestID string
-	last    time.Time
-	cars    web.Event
-	store   storeState
-	online  bool
-	run     workflow.RunID
-	status  workflow.Status
-	steps   []workflow.StepInfo
+	page      string
+	orderID   int64
+	guestID   string
+	last      time.Time
+	cars      web.Event
+	store     storeState
+	online    bool
+	run       workflow.RunID
+	status    workflow.Status
+	steps     []workflow.StepInfo
+	receipt   bool
+	delivered bool
+	rating    int64
 	// behind is true when the viewer last got a board that a newer order
 	// event had already replaced.
 	behind bool
@@ -263,6 +266,9 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		if err != nil {
 			return err
 		}
+		receipt, delivered := order.ReceiptAt != nil, order.Status == models.Delivered
+		orderChanged := v.receipt != receipt || v.delivered != delivered || v.rating != order.Rating
+		v.receipt, v.delivered, v.rating = receipt, delivered, order.Rating
 		if !found || v.run != run.ID || len(run.Steps) < len(v.steps) {
 			v.run, v.status, v.steps = run.ID, run.Status, run.Steps
 			return patch(views.RunLive(order, run, found))
@@ -277,8 +283,13 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		for i, step := range run.Steps {
 			if i >= len(v.steps) {
 				added = append(added, views.RunStep(i, step))
-			} else if step != v.steps[i] || step.FinishedAt.IsZero() && !step.WakeAt.IsZero() {
+			} else if step != v.steps[i] {
 				changed = append(changed, views.RunStep(i, step))
+			}
+		}
+		if orderChanged || v.status != run.Status || len(added) > 0 || len(changed) > 0 {
+			if err := patch(views.MessagePath(order, run, found)); err != nil {
+				return err
 			}
 		}
 		v.status, v.steps = run.Status, run.Steps
@@ -298,7 +309,7 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 	return nil
 }
 
-// Reconcile missed events, receipts, countdowns and delayed counter writes
+// Reconcile missed events, receipts and delayed counter writes
 // every five seconds. Between reconciliations, refresh only affected pages,
 // and pages that got an old board while a newer one loaded.
 func (v *viewer) refresh(u *update) bool {

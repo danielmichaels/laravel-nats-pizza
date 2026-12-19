@@ -173,19 +173,27 @@ templ OrderPage(o models.Order, run workflow.RunInfo, found bool) {
 				@pie(o.Pizza)
 				#{ strconv.FormatInt(o.ID, 10) } { o.PizzaName }, { money(o.Cents) }
 			</h1>
-			<p class="soft">{ priceParts(o) }</p>
+			<p class="soft">
+				{ priceParts(o) } · For { o.GuestName }
+				if o.GuestID == guest(ctx).ID {
+					 · <a href={ postURL("/orders/%d/receipt", o.ID) }>View receipt</a>
+				}
+			</p>
 			@RunLive(o, run, found)
+			@sourceDialogs()
 		</div>
 	}
 }
 
 templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
-	<div id="run-live">
+	<div id="run-live" data-now={ millis(time.Now()) }>
+		@MessagePath(o, run, found)
+		<h2>Workflow steps</h2>
 		if !found {
 			<p class="soft">The workflow run is starting.</p>
 		} else {
 			@RunStatus(run)
-			<p>{ "For " + o.GuestName }. Each sleep and wait below is a delayed job on the NATS queue, and each wait ends when someone in the store resumes it, or a bot does when it times out.</p>
+			<p>Each sleep or wait schedules <code>laravel.workflow.advance</code> on the NATS queue. A JetStream KV lock lets one person claim a wait. If nobody claims the kitchen or the drive in time, a bot takes over.</p>
 			<table class="steps-table">
 				<thead><tr><th>Kind</th><th>Name</th><th>Status</th><th>Took</th></tr></thead>
 				<tbody id="run-steps">
@@ -216,7 +224,8 @@ templ RunStep(i int, s workflow.StepInfo) {
 			if !s.FinishedAt.IsZero() {
 				{ s.FinishedAt.Sub(s.StartedAt).Round(time.Millisecond).String() }
 			} else if !s.WakeAt.IsZero() {
-				{ secs(time.Until(s.WakeAt)) } left
+				@countdown(s.WakeAt)
+				left
 			}
 		</td>
 	</tr>

@@ -10,9 +10,11 @@ import (
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
 	laravelnats "github.com/danielmichaels/laravel-nats"
+	"github.com/danielmichaels/laravel-nats-pizza/models"
 )
 
 // Subscriptions are what nats:listen handles.
@@ -40,7 +42,16 @@ type PrintReceipt struct {
 func (PrintReceipt) JobName() string { return "pizza.print-receipt" }
 
 func (j PrintReceipt) Handle(ctx context.Context) error {
-	_, err := db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_at").Update(ctx, db.Values{"receipt_at": date.Now(ctx)})
+	o, err := model.Find[models.Order](ctx, j.OrderID)
+	if db.IsNotFound(err) {
+		return nil
+	}
+	if err != nil || o.ReceiptText != nil {
+		return err
+	}
+	amount := func(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
+	text := fmt.Sprintf("1 × %s   %s\nBusy kitchen surcharge   %s\nDelivery   %s\n\nTotal   %s", o.PizzaName, amount(o.PizzaCents), amount(o.SurchargeCents), amount(o.DeliveryCents), amount(o.Cents))
+	_, err = db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_text").Update(ctx, db.Values{"receipt_at": date.Now(ctx), "receipt_text": text})
 	return err
 }
 

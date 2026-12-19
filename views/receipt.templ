@@ -1,0 +1,43 @@
+package views
+
+import (
+	"fmt"
+	"github.com/danielmichaels/laravel-nats-pizza/models"
+)
+
+templ Receipt(o models.Order) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ fmt.Sprintf("Receipt #%d · JetStream Pizza", o.ID) }</title>
+			<style>
+				body { margin: 0; padding: 1rem; background: #f4f1e9; color: #2c251e; font: 1rem/1.6 system-ui, sans-serif; }
+				main { max-width: 23rem; margin: 2rem auto; padding: 1.5rem; background: white; border-top: .35rem solid #ad402c; }
+				h1 { margin: 0; line-height: 1.2; }
+				pre { white-space: pre-wrap; padding: 1rem 0; border-block: 1px dashed #82776a; font: 1rem/1.8 monospace; }
+				nav { display: flex; align-items: center; gap: 1.5rem; }
+				button { background: #82301e; color: white; border: 0; padding: .5rem 1rem; font: inherit; cursor: pointer; }
+				a { color: inherit; }
+				@media print { body, main { background: white; padding: 0; margin: 0; border: 0; } nav { display: none; } }
+			</style>
+		</head>
+		<body><main>
+			<p>JetStream Pizza</p>
+			<h1>{ fmt.Sprintf("Receipt #%d", o.ID) }</h1>
+			if o.ReceiptText != nil {
+				<p>{ o.ReceiptAt.UTC().Format("02 Jan 2006 · 15:04 UTC") }</p>
+				<pre>{ *o.ReceiptText }</pre>
+			} else {
+				<p>Your receipt is not available yet. Refresh this page to check again.</p>
+			}
+			<nav>
+				if o.ReceiptText != nil {
+					<button type="button" onclick="window.print()">Print receipt</button>
+				}
+				<a href={ orderURL(o.ID) }>Back to order</a>
+			</nav>
+		</main></body>
+	</html>
+}

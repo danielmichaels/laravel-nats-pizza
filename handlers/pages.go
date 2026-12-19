@@ -217,6 +217,28 @@ func Order(r *web.Request) *web.Response {
 	return views.Render(r, views.OrderPage(order, run, found))
 }
 
+func Source(r *web.Request) *web.Response {
+	html, err := views.SourceHTML(r.PathValue("example"))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if html == "" {
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.HTML(html)
+}
+
+func Receipt(r *web.Request) *web.Response {
+	order, err := model.FromRoute[models.Order](r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if order.GuestID != pizza.GuestOf(r).ID {
+		return web.Abort(http.StatusNotFound)
+	}
+	return views.Render(r, views.Receipt(order)).WithHeader("Cache-Control", "private, no-store")
+}
+
 func runOf(ctx context.Context, o models.Order) (workflow.RunInfo, bool, error) {
 	if o.RunID == "" {
 		return workflow.RunInfo{}, false, nil
