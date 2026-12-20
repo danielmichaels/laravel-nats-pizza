@@ -2,7 +2,10 @@ package views
 
 import (
 	"strconv"
+	"strings"
 	"time"
+
+	"go.laravel.com/config"
 
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
@@ -26,6 +29,7 @@ templ document(p Page) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			@title(p)
+			@metadata(p)
 			<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>"/>
 			@templ.Raw("<script>" + restoreView + "</script>")
 			<link rel="preload" href="/vendor/gabarito-latin.woff2" as="font" type="font/woff2" crossorigin/>
@@ -81,8 +85,54 @@ templ nav(p Page) {
 	</header>
 }
 
+func (p Page) pageTitle() string {
+	if p.Nav == "store" {
+		return "JetStream Pizza · Live laravel-nats demo with Laravel for Go"
+	}
+	return p.Title + " · JetStream Pizza"
+}
+
 templ title(p Page) {
-	<title id="title">{ p.Title } · JetStream Pizza</title>
+	<title id="title">{ p.pageTitle() }</title>
+}
+
+templ metadata(p Page) {
+	if p.Stream == "" {
+		<meta name="robots" content="noindex"/>
+		{{ return }}
+	}
+	{{ base := strings.TrimRight(config.From(request(ctx)).App.URL, "/") }}
+	{{ image := base + Asset(ctx, "/jetstream-pizza.jpg") }}
+	{{ alt := "JetStream Pizza: a pixel-art pizza between the NATS and Laravel logos. laravel-nats in action · Laravel for Go. github.com/danielmichaels/laravel-nats" }}
+	{{ description := "Run a pizzeria with Laravel for Go. See how laravel-nats uses NATS messages, queues and JetStream workflows to take an order from checkout to delivery." }}
+	switch p.Nav {
+		case "store":
+			<link rel="canonical" href={ base + "/" }/>
+			<meta property="og:url" content={ base + "/" }/>
+		case "stats":
+			{{ description = "See live orders, deliveries and average delivery times at JetStream Pizza, powered by NATS JetStream and Laravel for Go." }}
+			<link rel="canonical" href={ base + "/stats" }/>
+			<meta property="og:url" content={ base + "/stats" }/>
+		default:
+			{{ description = "Follow a JetStream Pizza order from the kitchen to the door and watch the NATS messages behind each step." }}
+			<meta name="robots" content="noindex"/>
+			<meta property="og:url" content={ base + request(ctx).URL.Path }/>
+	}
+	<meta name="description" content={ description }/>
+	<meta property="og:type" content="website"/>
+	<meta property="og:site_name" content="JetStream Pizza"/>
+	<meta property="og:title" content={ p.pageTitle() }/>
+	<meta property="og:description" content={ description }/>
+	<meta property="og:image" content={ image }/>
+	<meta property="og:image:type" content="image/jpeg"/>
+	<meta property="og:image:width" content="1200"/>
+	<meta property="og:image:height" content="630"/>
+	<meta property="og:image:alt" content={ alt }/>
+	<meta name="twitter:card" content="summary_large_image"/>
+	<meta name="twitter:title" content={ p.pageTitle() }/>
+	<meta name="twitter:description" content={ description }/>
+	<meta name="twitter:image" content={ image }/>
+	<meta name="twitter:image:alt" content={ alt }/>
 }
 
 templ tab(p Page, name, href, label string) {
