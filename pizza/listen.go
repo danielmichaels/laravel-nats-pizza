@@ -2,8 +2,10 @@ package pizza
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -26,6 +28,12 @@ var Subscriptions = []laravelnats.Subscription{
 	laravelnats.Reply(SubjectQuote, Price),
 }
 
+// The receipt printer jams on the first delivery of about one order in
+// JamOneIn, at random, so JetStream delivers the event again.
+const JamOneIn = 5
+
+var ErrPrinterJam = errors.New("the receipt printer jammed")
+
 // queueReceipt turns a stored OrderPlaced into a job. A message that
 // arrives twice dispatches a job with the same deduplication ID, which the
 // queue's stream drops. The job keeps the event's stream sequence and the
@@ -34,6 +42,9 @@ func queueReceipt(ctx context.Context, e OrderPlaced) error {
 	job := PrintReceipt{OrderID: e.OrderID}
 	if msg, ok := laravelnats.MessageFrom(ctx); ok && msg.Metadata != nil {
 		job.EventSeq, job.Delivery = msg.Metadata.Sequence.Stream, msg.Metadata.NumDelivered
+	}
+	if job.Delivery == 1 && rand.IntN(JamOneIn) == 0 {
+		return ErrPrinterJam
 	}
 	_, err := queue.DeduplicationID(fmt.Sprintf("receipt-%d", e.OrderID)).Dispatch(ctx, job)
 	return err
