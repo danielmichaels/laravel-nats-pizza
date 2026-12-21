@@ -62,6 +62,11 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	row.Store = store
 	if quoted {
 		row.Note = "The price comes back. Request and reply."
+		label := m.Header.Get(pizza.PricingHeader)
+		if note, ok := quotePricing[label]; ok {
+			row.Note = note
+			row.Headers = strings.Join(slices.DeleteFunc([]string{row.Headers, pizza.PricingHeader + ": " + label}, func(s string) bool { return s == "" }), "\n")
+		}
 	}
 	if answered && keyNotFound(m.Data) {
 		row.Kind, row.Note = "miss", missNote(read.key)

@@ -196,7 +196,8 @@ func (j PlaceOrder) Handle(ctx context.Context) error {
 const RejectionPrefix = "order-rejected."
 
 // Price answers quote requests. A busy kitchen adds 10% to the pizza,
-// and the delivery fee grows with the drive.
+// and the delivery fee grows with the drive. The PricingHeader on the
+// reply says which price applied, without a change to the JSON body.
 func Price(ctx context.Context, req QuoteRequest) (Quote, error) {
 	if req.House < 0 || req.House >= len(Houses) {
 		return Quote{}, laravelnats.Reject(errors.New("unknown house"))
@@ -209,10 +210,13 @@ func Price(ctx context.Context, req QuoteRequest) (Quote, error) {
 		return Quote{}, err
 	}
 	q := Quote{Pizza: req.Cents, Delivery: DeliveryFee(req.House), Note: "menu price"}
+	pricing := PricingMenu
 	if open >= 5 {
 		q.Surcharge = req.Cents / 10
 		q.Note = fmt.Sprintf("busy kitchen: %d open orders, +10%%", open)
+		pricing = PricingBusy
 	}
+	laravelnats.ReplyHeaders(ctx).Set(PricingHeader, pricing)
 	q.Cents = q.Pizza + q.Surcharge + q.Delivery
 	return q, nil
 }

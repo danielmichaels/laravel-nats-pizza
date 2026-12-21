@@ -77,6 +77,35 @@ func TestQuoteReplyBypassesPollingLimitOnce(t *testing.T) {
 	}
 }
 
+func TestWireShowsOnlyTheStoresPricingLabelOnQuoteReplies(t *testing.T) {
+	for _, tc := range []struct {
+		quoted       bool
+		label, shows string
+	}{
+		{true, pizza.PricingBusy, "X-Pizza-Pricing: busy"},
+		{true, pizza.PricingMenu, "X-Pizza-Pricing: menu"},
+		{true, "free pizza for 10.0.0.1", ""},
+		{false, pizza.PricingBusy, ""},
+	} {
+		var feed wireFeed
+		reply := nats.NewMsg("_INBOX.quote")
+		reply.Data = []byte(`{"cents":1000}`)
+		reply.Header.Set(pizza.PricingHeader, tc.label)
+		if tc.quoted {
+			req := nats.NewMsg(pizza.SubjectQuote)
+			req.Reply = reply.Subject
+			feed.take(req)
+		}
+		row, ok := feed.take(reply)
+		if !ok || row.Headers != tc.shows {
+			t.Errorf("label %q, quoted %v: shown headers %q, want %q", tc.label, tc.quoted, row.Headers, tc.shows)
+		}
+		if busy := strings.Contains(row.Note, "busy"); busy != (tc.shows != "" && tc.label == pizza.PricingBusy) {
+			t.Errorf("label %q, quoted %v: note %q", tc.label, tc.quoted, row.Note)
+		}
+	}
+}
+
 func BenchmarkSampledOutPresence(b *testing.B) {
 	f := wireFeed{polled: pollingPerSecond}
 	m := &nats.Msg{Subject: "$KV.PIZZA_PRESENCE.tab", Data: []byte(`{"guest_id":"0123456789abcdef","page":"store","device":"phone","name":"Cheesy Onion"}`)}

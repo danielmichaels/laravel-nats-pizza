@@ -36,6 +36,14 @@ var storeNotes = []struct{ has, note string }{
 	{"LARAVEL_CACHE", "The app's cache, on JetStream KV."},
 }
 
+// quotePricing explains each pricing label that the store sets on a
+// quote reply. The wire shows no other value, because any client can
+// reply.
+var quotePricing = map[string]string{
+	pizza.PricingMenu: "The price comes back at the menu price. The reply's X-Pizza-Pricing header says why. Request and reply.",
+	pizza.PricingBusy: "The price comes back 10% higher because the kitchen is busy. The reply's X-Pizza-Pricing header says why. Request and reply.",
+}
+
 func missNote(key string) string {
 	name := redact.String(key)
 	switch {

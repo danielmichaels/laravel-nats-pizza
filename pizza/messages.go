@@ -66,6 +66,14 @@ type QuoteRequest struct {
 	House int    `json:"house"`
 }
 
+// PricingHeader is on each quote reply. Its value is PricingMenu or
+// PricingBusy.
+const (
+	PricingHeader = "X-Pizza-Pricing"
+	PricingMenu   = "menu"
+	PricingBusy   = "busy"
+)
+
 // Quote is an order's price. Cents is the total.
 type Quote struct {
 	Cents     int64  `json:"cents"`
