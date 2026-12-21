@@ -51,7 +51,8 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 	if answered {
 		delete(f.reads, m.Subject)
 	}
-	store := quoted || isStore(m.Subject)
+	retry := receiptRetryNote(m)
+	store := quoted || retry != "" || isStore(m.Subject)
 	if !store && f.polled >= pollingPerSecond {
 		return views.WireMsg{}, false
 	}
@@ -67,6 +68,9 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 			row.Note = note
 			row.Headers = strings.Join(slices.DeleteFunc([]string{row.Headers, pizza.PricingHeader + ": " + label}, func(s string) bool { return s == "" }), "\n")
 		}
+	}
+	if retry != "" {
+		row.Note = retry
 	}
 	if answered && keyNotFound(m.Data) {
 		row.Kind, row.Note = "miss", missNote(read.key)

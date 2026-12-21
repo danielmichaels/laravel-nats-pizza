@@ -106,6 +106,30 @@ func TestWireShowsOnlyTheStoresPricingLabelOnQuoteReplies(t *testing.T) {
 	}
 }
 
+func TestWireExplainsReceiptRetriesPastThePollingLimit(t *testing.T) {
+	for _, tc := range []struct {
+		subject, data, note string
+	}{
+		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.1.8.9.1797833386297812370.0", `-NAK {"delay": 1000000000}`, "delivery 1 of event #8"},
+		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.2.8.10.1797833386297812370.0", "+ACK", "Delivery 2 of event #8"},
+		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.1.7.8.1797833386273974778.0", "+ACK", ""},
+		{"$JS.ACK.LARAVEL_EVENTS.pizza_till.1.8.8.1797833386297812370.0", `-NAK {"delay": 1000000000}`, ""},
+		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.one.8.9.1797833386297812370.0", `-NAK`, ""},
+	} {
+		feed := wireFeed{polled: pollingPerSecond}
+		row, ok := feed.take(&nats.Msg{Subject: tc.subject, Data: []byte(tc.data)})
+		if tc.note == "" {
+			if ok {
+				t.Errorf("%s %s: showed a sampled-out row with note %q", tc.subject, tc.data, row.Note)
+			}
+			continue
+		}
+		if !ok || !row.Store || !strings.Contains(row.Note, tc.note) {
+			t.Errorf("%s %s: shown %v, store %v, note %q, want %q", tc.subject, tc.data, ok, row.Store, row.Note, tc.note)
+		}
+	}
+}
+
 func BenchmarkSampledOutPresence(b *testing.B) {
 	f := wireFeed{polled: pollingPerSecond}
 	m := &nats.Msg{Subject: "$KV.PIZZA_PRESENCE.tab", Data: []byte(`{"guest_id":"0123456789abcdef","page":"store","device":"phone","name":"Cheesy Onion"}`)}

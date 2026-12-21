@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/nats-io/nats.go"
 
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/redact"
@@ -42,6 +46,32 @@ var storeNotes = []struct{ has, note string }{
 var quotePricing = map[string]string{
 	pizza.PricingMenu: "The price comes back at the menu price. The reply's X-Pizza-Pricing header says why. Request and reply.",
 	pizza.PricingBusy: "The price comes back 10% higher because the kitchen is busy. The reply's X-Pizza-Pricing header says why. Request and reply.",
+}
+
+// receiptRetryNote explains the receipt printer's answer to a delivery of
+// an OrderPlaced event when that answer is part of a retry. The reply
+// subject of a delivery is
+// $JS.ACK.<stream>.<consumer>.<delivery>.<stream seq>.<consumer seq>.<time>.<pending>.
+func receiptRetryNote(m *nats.Msg) string {
+	if !strings.HasPrefix(m.Subject, "$JS.ACK.LARAVEL_EVENTS.") {
+		return ""
+	}
+	t := strings.Split(m.Subject, ".")
+	if len(t) != 9 || !strings.HasSuffix(t[3], "receipts") {
+		return ""
+	}
+	delivery, err1 := strconv.ParseUint(t[4], 10, 64)
+	seq, err2 := strconv.ParseUint(t[5], 10, 64)
+	if err1 != nil || err2 != nil {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(string(m.Data), "-NAK"):
+		return fmt.Sprintf("The receipt printer failed on delivery %d of event #%d, so JetStream delivers it again. Negative acknowledgement.", delivery, seq)
+	case string(m.Data) == "+ACK" && delivery > 1:
+		return fmt.Sprintf("Delivery %d of event #%d queued the receipt. Acknowledgement.", delivery, seq)
+	}
+	return ""
 }
 
 func missNote(key string) string {
