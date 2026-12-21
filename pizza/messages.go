@@ -27,7 +27,7 @@ type OrderPlaced struct {
 
 func (OrderPlaced) PublishDurableOn() string { return SubjectPlaced }
 
-func (e OrderPlaced) PublishID() string { return fmt.Sprintf("order-placed-%d", e.OrderID) }
+func (e OrderPlaced) MessageID() string { return fmt.Sprintf("order-placed-%d", e.OrderID) }
 
 // OrderDelivered is stored, so the stats replay every delivery.
 type OrderDelivered struct {
@@ -38,7 +38,7 @@ type OrderDelivered struct {
 
 func (OrderDelivered) PublishDurableOn() string { return SubjectDelivered }
 
-func (e OrderDelivered) PublishID() string { return fmt.Sprintf("order-delivered-%d", e.OrderID) }
+func (e OrderDelivered) MessageID() string { return fmt.Sprintf("order-delivered-%d", e.OrderID) }
 
 // OrderChanged tells open pages that an order moved. A page that misses it
 // catches up on its next refresh, so a core publish is enough.

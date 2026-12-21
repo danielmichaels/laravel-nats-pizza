@@ -160,7 +160,8 @@ const QuoteWithin = 500 * time.Millisecond
 func quoteFor(ctx context.Context, p Pizza, house int) (Quote, error) {
 	ctx, cancel := context.WithTimeout(ctx, QuoteWithin)
 	defer cancel()
-	return laravelnats.Request[Quote](ctx, SubjectQuote, QuoteRequest{Pizza: p.Slug, Cents: p.Cents, House: house})
+	reply, err := laravelnats.Request[Quote](ctx, SubjectQuote, QuoteRequest{Pizza: p.Slug, Cents: p.Cents, House: house})
+	return reply.Value, err
 }
 
 // PlaceOrder places a guest's order from the queue. The order form
