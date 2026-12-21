@@ -29,6 +29,9 @@ templ Receipt(o models.Order) {
 			if o.ReceiptText != nil {
 				<p>{ o.ReceiptAt.UTC().Format("02 Jan 2006 · 15:04 UTC") }</p>
 				<pre>{ *o.ReceiptText }</pre>
+				if note := receiptDelivery(o); note != "" {
+					<p>{ note }</p>
+				}
 			} else {
 				<p>Your receipt is not available yet. Refresh this page to check again.</p>
 			}

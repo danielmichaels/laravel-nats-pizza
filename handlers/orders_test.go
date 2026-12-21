@@ -95,8 +95,9 @@ func TestReceiptKeepsTheOriginalAmountsForItsOwner(t *testing.T) {
 	}
 	path := "/orders/" + strconv.FormatInt(o.ID, 10) + "/receipt"
 	guest.WithSession(map[string]any{"guest_id": o.GuestID, "guest_name": o.GuestName}).Get(path).AssertSee("not available yet").AssertDontSee("Print receipt")
-	job := pizza.PrintReceipt{OrderID: o.ID}
+	job := pizza.PrintReceipt{OrderID: o.ID, EventSeq: 12, Delivery: 2}
 	guest.Attempt(job).AssertSucceeded()
+	job.Delivery = 3
 	guest.Refresh(&o)
 	issued := o.ReceiptAt
 	if err := model.Update(ctx, &o, db.Values{"pizza_name": "Changed", "cents": 999}); err != nil {
@@ -108,7 +109,8 @@ func TestReceiptKeepsTheOriginalAmountsForItsOwner(t *testing.T) {
 	if issued == nil || o.ReceiptAt == nil || !issued.Equal(*o.ReceiptAt) {
 		t.Fatal("retry changed the issue time")
 	}
-	guest.Get(path).AssertOK().AssertHeader("Cache-Control", "private, no-store").AssertSee("Pepperoni").AssertSee("$13.50").AssertSee("$1.35").AssertSee("$2.90").AssertSee("$17.75").AssertDontSee(o.GuestID)
+	guest.Get(path).AssertOK().AssertHeader("Cache-Control", "private, no-store").AssertSee("Pepperoni").AssertSee("$13.50").AssertSee("$1.35").AssertSee("$2.90").AssertSee("$17.75").AssertDontSee(o.GuestID).
+		AssertSee("Printed from event #12 on delivery 2.")
 	guest.NewBrowser().Get(path).AssertNotFound()
 }
 

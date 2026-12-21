@@ -28,15 +28,22 @@ var Subscriptions = []laravelnats.Subscription{
 
 // queueReceipt turns a stored OrderPlaced into a job. A message that
 // arrives twice dispatches a job with the same deduplication ID, which the
-// queue's stream drops.
+// queue's stream drops. The job keeps the event's stream sequence and the
+// delivery that queued it.
 func queueReceipt(ctx context.Context, e OrderPlaced) error {
-	_, err := queue.DeduplicationID(fmt.Sprintf("receipt-%d", e.OrderID)).Dispatch(ctx, PrintReceipt{OrderID: e.OrderID})
+	job := PrintReceipt{OrderID: e.OrderID}
+	if msg, ok := laravelnats.MessageFrom(ctx); ok && msg.Metadata != nil {
+		job.EventSeq, job.Delivery = msg.Metadata.Sequence.Stream, msg.Metadata.NumDelivered
+	}
+	_, err := queue.DeduplicationID(fmt.Sprintf("receipt-%d", e.OrderID)).Dispatch(ctx, job)
 	return err
 }
 
 // PrintReceipt prints the order's receipt once.
 type PrintReceipt struct {
-	OrderID int64 `json:"order_id"`
+	OrderID  int64  `json:"order_id"`
+	EventSeq uint64 `json:"event_seq,omitempty"`
+	Delivery uint64 `json:"delivery,omitempty"`
 }
 
 func (PrintReceipt) JobName() string { return "pizza.print-receipt" }
@@ -51,7 +58,9 @@ func (j PrintReceipt) Handle(ctx context.Context) error {
 	}
 	amount := func(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 	text := fmt.Sprintf("1 × %s   %s\nBusy kitchen surcharge   %s\nDelivery   %s\n\nTotal   %s", o.PizzaName, amount(o.PizzaCents), amount(o.SurchargeCents), amount(o.DeliveryCents), amount(o.Cents))
-	_, err = db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_text").Update(ctx, db.Values{"receipt_at": date.Now(ctx), "receipt_text": text})
+	_, err = db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_text").Update(ctx, db.Values{
+		"receipt_at": date.Now(ctx), "receipt_text": text, "receipt_event_seq": j.EventSeq, "receipt_delivery": j.Delivery,
+	})
 	return err
 }
 

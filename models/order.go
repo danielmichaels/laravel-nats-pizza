@@ -31,9 +31,13 @@ type Order struct {
 	RunID          string     `json:"run_id" db:",default"`
 	ReceiptAt      *time.Time `json:"receipt_at"`
 	ReceiptText    *string    `json:"-"`
-	DeliveredAt    *time.Time `json:"delivered_at"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	// ReceiptEventSeq and ReceiptDelivery are the stream sequence of the
+	// OrderPlaced event and its delivery that queued the receipt.
+	ReceiptEventSeq int64      `json:"receipt_event_seq" db:",default"`
+	ReceiptDelivery int64      `json:"receipt_delivery" db:",default"`
+	DeliveredAt     *time.Time `json:"delivered_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // Age is how long the order has waited in its current status.

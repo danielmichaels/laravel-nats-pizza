@@ -17,6 +17,12 @@ var All = []db.Migration{
 	{Name: "2026_12_19_000001_add_receipt_text", Run: func(ctx context.Context) error {
 		return schema.Alter(ctx, "orders", func(table *schema.Blueprint) { table.Text("receipt_text").Nullable() })
 	}},
+	{Name: "2026_12_21_000001_add_receipt_delivery", Run: func(ctx context.Context) error {
+		return schema.Alter(ctx, "orders", func(table *schema.Blueprint) {
+			table.Integer("receipt_event_seq").Default(0)
+			table.Integer("receipt_delivery").Default(0)
+		})
+	}},
 }
 
 func createOrdersTable(ctx context.Context) error {

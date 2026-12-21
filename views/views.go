@@ -167,6 +167,18 @@ func initials(name string) string {
 
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
+// receiptDelivery says which delivery of the OrderPlaced event printed the
+// receipt. Receipts printed before the store saved this say nothing.
+func receiptDelivery(o models.Order) string {
+	switch {
+	case o.ReceiptEventSeq == 0:
+		return ""
+	case o.ReceiptDelivery <= 1:
+		return fmt.Sprintf("Printed from event #%d on its first delivery.", o.ReceiptEventSeq)
+	}
+	return fmt.Sprintf("Printed from event #%d on delivery %d. The first try failed, so JetStream delivered the event again.", o.ReceiptEventSeq, o.ReceiptDelivery)
+}
+
 func secs(d time.Duration) string {
 	if d < time.Minute {
 		return fmt.Sprintf("%ds", int(d.Seconds()))

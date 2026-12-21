@@ -45,7 +45,12 @@ templ MessagePath(o models.Order, run workflow.RunInfo, found bool) {
 						<div class="mono">{ (pizza.PrintReceipt{}).JobName() }</div>
 						if o.ReceiptAt != nil {
 							<path-packet aria-hidden="true"></path-packet>
-							Receipt job complete. JetStream drops duplicate jobs.
+							if note := receiptDelivery(o); note != "" {
+								{ note }
+							} else {
+								Receipt job complete.
+							}
+							JetStream drops duplicate jobs.
 						} else {
 							Waiting for the receipt job to print.
 						}
