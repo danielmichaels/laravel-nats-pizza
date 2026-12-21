@@ -153,8 +153,8 @@ func isStore(s string) bool {
 }
 
 // wireRow turns a NATS message into a row of the wire. It skips server
-// traffic and polling, decodes KV reads, and redacts guest IDs, session
-// IDs, CSRF tokens, and IP addresses everywhere else.
+// traffic and polling, decodes KV reads, hides reply inboxes, and redacts
+// guest IDs, session IDs, CSRF tokens, and IP addresses everywhere else.
 func wireRow(m *nats.Msg) (views.WireMsg, bool) {
 	s := m.Subject
 	switch {
@@ -181,6 +181,9 @@ func wireRow(m *nats.Msg) (views.WireMsg, bool) {
 	}
 	row.Note = noteOf(s, data)
 	row.Subject = redact.String(s)
+	if strings.HasPrefix(s, "_INBOX.") {
+		row.Subject = "_INBOX.…"
+	}
 	row.Payload = redact.String(data)
 	row.Headers = redact.String(headers(m.Header))
 	return row, true

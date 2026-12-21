@@ -97,8 +97,8 @@ func TestWireShowsOnlyTheStoresPricingLabelOnQuoteReplies(t *testing.T) {
 			feed.take(req)
 		}
 		row, ok := feed.take(reply)
-		if !ok || row.Headers != tc.shows {
-			t.Errorf("label %q, quoted %v: shown headers %q, want %q", tc.label, tc.quoted, row.Headers, tc.shows)
+		if !ok || row.Headers != tc.shows || strings.Contains(row.Subject, "quote") {
+			t.Errorf("label %q, quoted %v: shown %s with headers %q, want %q", tc.label, tc.quoted, row.Subject, row.Headers, tc.shows)
 		}
 		if busy := strings.Contains(row.Note, "busy"); busy != (tc.shows != "" && tc.label == pizza.PricingBusy) {
 			t.Errorf("label %q, quoted %v: note %q", tc.label, tc.quoted, row.Note)
