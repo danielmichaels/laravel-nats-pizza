@@ -4,6 +4,7 @@ package views
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -43,6 +44,10 @@ func init() {
 		}
 	}
 }
+
+// Build identifies the running build. A fly deploy from a checkout has no
+// commit, so its build time identifies it.
+func Build() string { return cmp.Or(Commit, Built) }
 
 func shortCommit() string { return Commit[:min(7, len(Commit))] }
 

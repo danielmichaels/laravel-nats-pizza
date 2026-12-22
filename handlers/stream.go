@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -114,6 +113,9 @@ func Stream(r *web.Request) *web.Response {
 				}
 				return send(patchEvent(html, "", ""))
 			}
+			if err := send(buildSignal); err != nil {
+				return err
+			}
 			if err := patch(views.WireStatus(true)); err != nil {
 				return err
 			}
@@ -136,9 +138,6 @@ func Stream(r *web.Request) *web.Response {
 			v := viewer{page: page, orderID: orderID, guestID: g.ID}
 			if page != "stats" {
 				if err := v.write(r, batch{tick: &update{}}, send, patch); err != nil {
-					if errors.Is(err, errOrderGone) {
-						return nil
-					}
 					return err
 				}
 			}
@@ -162,9 +161,6 @@ func Stream(r *web.Request) *web.Response {
 						}
 					}
 					if err := v.write(r, event, send, patch); err != nil {
-						if errors.Is(err, errOrderGone) {
-							return nil
-						}
 						return err
 					}
 				}
@@ -191,8 +187,6 @@ type viewer struct {
 	// event had already replaced.
 	behind bool
 }
-
-var errOrderGone = errors.New("order no longer exists")
 
 func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, patch func(templ.Component) error) error {
 	u := event.tick
@@ -257,7 +251,10 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 	case "run":
 		order, err := model.Find[models.Order](r, v.orderID)
 		if db.IsNotFound(err) {
-			return errOrderGone
+			// A deploy wipes the orders. The wire still works, and an ended
+			// stream would make the page reconnect forever.
+			v.page = ""
+			return nil
 		}
 		if err != nil {
 			return err
@@ -322,6 +319,11 @@ func (v *viewer) refresh(u *update) bool {
 	}
 	return false
 }
+
+// A deploy replaces the server and its NATS data, so the old build can't
+// announce the new one. Each stream names its build instead, and a page from
+// another build shows the update banner when its stream reconnects.
+var buildSignal = web.Event{Name: "datastar-patch-signals", Data: `signals {"build":"` + views.Build() + `"}`}
 
 // patchEvent is a Datastar patch-elements event. Each line of the HTML
 // goes on its own elements data line.

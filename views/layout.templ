@@ -54,6 +54,7 @@ templ AppLayout(p Page) {
 		}
 	} else {
 		@document(p) {
+			@updateBanner()
 			@cachedScene(pizza.SeasonAt(time.Now()))
 			@nav(p)
 			@pageMain(p) {
@@ -145,10 +146,23 @@ templ tab(p Page, name, href, label string) {
 	>{ label }</a>
 }
 
+// updateBanner stays outside the parts that navigation swaps, so it compares
+// the stream's build with the build that sent the document and its scripts.
+templ updateBanner() {
+	<div class="update" role="status" data-signals:build="''">
+		<p style="display: none" data-show={ "$build && $build !== '" + Build() + "'" }>
+			JetStream Pizza has been updated.
+			<button type="button" data-on:click="location.reload()">Reload</button>
+		</p>
+	</div>
+}
+
+// The server ends the stream cleanly when it stops for a deploy, and Datastar
+// reconnects after a clean end only with retry: 'always'.
 templ pageMain(p Page) {
 	<main id="page">
 		if p.Stream != "" {
-			<div id={ "stream-" + nonce() } hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup'})" }></div>
+			<div id={ "stream-" + nonce() } hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup', retry: 'always', retryMaxCount: Infinity})" }></div>
 		}
 		@Flash(status(ctx))
 		{ children... }
