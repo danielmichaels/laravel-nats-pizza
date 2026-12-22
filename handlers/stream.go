@@ -90,7 +90,10 @@ func Stream(r *web.Request) *web.Response {
 	return web.EventStream{
 		WithoutEndEvent: true,
 		Stream: func(send func(web.Event) error) error {
-			events, leave, err := join(nc, presence)
+			events, leave, err := join(nc, presence, func() *pizza.Rush {
+				rush, _ := pizza.CurrentRush(r)
+				return rush
+			})
 			if err != nil {
 				return err
 			}
@@ -175,6 +178,7 @@ type viewer struct {
 	guestID   string
 	last      time.Time
 	cars      web.Event
+	rush      web.Event
 	store     storeState
 	online    bool
 	run       workflow.RunID
@@ -201,6 +205,12 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		if err := send(u.rate); err != nil {
 			return err
 		}
+	}
+	if u.rush.Name != "" && u.rush.Data != v.rush.Data {
+		if err := send(u.rush); err != nil {
+			return err
+		}
+		v.rush = u.rush
 	}
 	if u.cars.Name != "" && u.cars.Data != v.cars.Data {
 		if err := send(u.cars); err != nil {

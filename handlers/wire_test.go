@@ -159,3 +159,27 @@ func TestWireDoesNotCutSecretsInHalf(t *testing.T) {
 		t.Fatal("oversized message leaked part of an ID")
 	}
 }
+
+func TestWireShowsEveryCourierReplyIncludingRefusals(t *testing.T) {
+	feed := wireFeed{polled: pollingPerSecond}
+	req := nats.NewMsg(pizza.SubjectCourierQuote)
+	req.Reply = "_INBOX.couriers"
+	feed.take(req)
+	refusal := nats.NewMsg(req.Reply)
+	refusal.Header.Set("Nats-Service-Error-Code", "no_drivers")
+	refusal.Header.Set("Nats-Service-Error", "All 3 DoorTrash drivers are out.")
+	price := nats.NewMsg(req.Reply)
+	price.Data = []byte(`{"courier":"youber","cents":510}`)
+	for i, m := range []*nats.Msg{refusal, price, price} {
+		row, ok := feed.take(m)
+		if !ok || row.Kind != "reply" || row.Note == "" {
+			t.Fatalf("reply %d: shown %v, kind %q, note %q", i+1, ok, row.Kind, row.Note)
+		}
+		if i == 0 && (!strings.Contains(row.Headers, "Nats-Service-Error-Code: no_drivers") || !strings.Contains(row.Headers, "DoorTrash drivers are out")) {
+			t.Fatalf("refusal headers %q", row.Headers)
+		}
+	}
+	if _, ok := feed.take(&nats.Msg{Subject: "_INBOX.other"}); ok {
+		t.Fatal("showed an empty reply that is not a service error")
+	}
+}

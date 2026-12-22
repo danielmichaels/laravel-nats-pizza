@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -19,7 +20,7 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 )
 
-// Subscriptions are what nats:listen handles.
+// Subscriptions are the store's own, run as nats:listen --service=store.
 var Subscriptions = []laravelnats.Subscription{
 	laravelnats.Subscribe(SubjectPlaced, queueReceipt).Durable("receipts"),
 	laravelnats.Subscribe(SubjectDelivered, countDelivery).Durable("stats").ReplayAll(),
@@ -27,6 +28,10 @@ var Subscriptions = []laravelnats.Subscription{
 	laravelnats.Subscribe(SubjectChanged, audit).Queue("audit").Concurrency(4),
 	laravelnats.Reply(SubjectQuote, Price),
 }
+
+// Services are what nats:listen handles: the store, and the couriers that
+// play third parties. Each process can run some of them with --service.
+var Services = append([]laravelnats.Service{{Name: "store", Subscriptions: Subscriptions}}, CourierServices()...)
 
 // The receipt printer jams on the first delivery of about one order in
 // JamOneIn, at random, so JetStream delivers the event again.
@@ -83,13 +88,57 @@ const (
 
 type deliveries struct {
 	Count, Seconds int64
+	Couriers       map[string]CourierTotals `json:"couriers,omitempty"`
+}
+
+// CourierTotals are a courier's delivered orders, what it charged the
+// store, and what the guests paid for those deliveries.
+type CourierTotals struct {
+	Deliveries   int64 `json:"deliveries"`
+	CourierCents int64 `json:"courier_cents"`
+	GuestCents   int64 `json:"guest_cents"`
 }
 
 func countDelivery(ctx context.Context, e OrderDelivered) error {
 	return countOnce(ctx, statsKey, e.OrderID, func(d *deliveries) {
 		d.Count++
 		d.Seconds += int64(e.Seconds)
+		if e.Courier == "" {
+			return
+		}
+		// The old tally shares this map, and CompareAndSwap needs it intact.
+		d.Couriers = maps.Clone(d.Couriers)
+		if d.Couriers == nil {
+			d.Couriers = make(map[string]CourierTotals)
+		}
+		t := d.Couriers[e.Courier]
+		t.Deliveries++
+		t.CourierCents += e.CourierCents
+		t.GuestCents += e.GuestCents
+		d.Couriers[e.Courier] = t
 	})
+}
+
+// CourierStats are each courier's totals from the delivery events, and how
+// many orders each turned away since the store opened.
+func CourierStats(ctx context.Context) (map[string]CourierTotals, map[string]int64, error) {
+	v, _, err := cache.Get[tally[deliveries]](ctx, statsKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	keys := make([]string, len(Couriers))
+	for i, c := range Couriers {
+		keys[i] = c.turnedDownKey()
+	}
+	counts, err := cache.Many[int64](ctx, keys...)
+	if err != nil {
+		return nil, nil, err
+	}
+	turned := make(map[string]int64, len(Couriers))
+	for _, c := range Couriers {
+		turned[c.Slug] = counts[c.turnedDownKey()]
+	}
+	return v.Totals.Couriers, turned, nil
 }
 
 // Stats are the delivered count and the average delivery time.

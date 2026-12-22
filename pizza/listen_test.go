@@ -47,12 +47,18 @@ func TestDeliveryRetryKeepsCountAndAverageTogether(t *testing.T) {
 		"CACHE_STORE": "memory", "SESSION_DRIVER": "memory", "FEATURE_STORE": "memory",
 		"QUEUE_CONNECTION": "sync", "DATABASE_URL": "",
 	})).Context()
-	for _, e := range []OrderDelivered{{OrderID: 1, Seconds: 10}, {OrderID: 2, Seconds: 20}, {OrderID: 1, Seconds: 10}} {
+	first := OrderDelivered{OrderID: 1, Seconds: 10, Courier: "youber", CourierCents: 480, GuestCents: 300}
+	for _, e := range []OrderDelivered{first, {OrderID: 2, Seconds: 20, Courier: "youber", CourierCents: 530, GuestCents: 410}, first, {OrderID: 3, Seconds: 15}} {
 		if err := countDelivery(ctx, e); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n, avg, err := Stats(ctx); err != nil || n != 2 || avg != 15*time.Second {
+	if n, avg, err := Stats(ctx); err != nil || n != 3 || avg != 15*time.Second {
 		t.Fatalf("got %d deliveries averaging %v, err=%v", n, avg, err)
+	}
+	totals, _, err := CourierStats(ctx)
+	want := CourierTotals{Deliveries: 2, CourierCents: 1010, GuestCents: 710}
+	if err != nil || len(totals) != 1 || totals["youber"] != want {
+		t.Fatalf("courier totals %+v, err=%v, want only youber %+v", totals, err, want)
 	}
 }

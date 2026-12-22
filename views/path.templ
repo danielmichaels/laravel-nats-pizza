@@ -2,6 +2,7 @@ package views
 
 import (
 	"strconv"
+	"strings"
 
 	"go.laravel.com/workflow"
 
@@ -73,6 +74,22 @@ templ MessagePath(o models.Order, run workflow.RunInfo, found bool) {
 						{ (pizza.Deliver{}).WorkflowName() }
 					</div>
 					@workflowPosition(o, run, found)
+				</div>
+				<div class={ "path-next", templ.KV("future", o.Courier == "") }>
+					<div class="hop k-request">
+						if o.Courier != "" {
+							<path-packet aria-hidden="true"></path-packet>
+						}
+						@sourceButton("couriers", "Request many · Core NATS", "courier booking")
+						<div class="mono">{ pizza.SubjectCourierQuote }</div>
+						if o.Courier == pizza.OwnVan {
+							Every courier stayed full, so our own van took it.
+						} else if o.Courier != "" {
+							{ pizza.CourierName(o.Courier) } was cheapest at { money(o.CourierCents) }. The kitchen booked one of its drivers.
+						} else {
+							When the pizza is ready, the kitchen asks three couriers and books the cheapest.
+						}
+					</div>
 				</div>
 				<div class={ "path-next", templ.KV("future", o.Status != models.Delivered) }>
 					<div class="hop k-durable">
@@ -162,6 +179,9 @@ templ workflowPosition(o models.Order, run workflow.RunInfo, found bool) {
 	} else if run.Status == workflow.Waiting && len(run.Steps) > 0 {
 		{{ step := run.Steps[len(run.Steps)-1] }}
 		<b class="path-now">
+			if strings.HasPrefix(step.Name, "wait for a courier") {
+				Every courier is full. Asking again
+			} else {
 			switch step.Name {
 				case string(pizza.KitchenToken(o.ID)):
 					Waiting for a cook
@@ -175,6 +195,7 @@ templ workflowPosition(o models.Order, run workflow.RunInfo, found bool) {
 					Driving
 				default:
 					{ step.Name }
+			}
 			}
 		</b>
 		if !step.WakeAt.IsZero() {

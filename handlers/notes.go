@@ -17,6 +17,23 @@ var subjectNotes = map[string]string{
 	pizza.SubjectChanged:   "Tells every open page that an order moved. Core publish.",
 	pizza.SubjectLocation:  "A driver's position, once a second. Core publish.",
 	pizza.SubjectQuote:     "Asks the pricing service for a price. Request and reply.",
+	pizza.SubjectCourierQuote: "Pricing at checkout, or the kitchen when the pizza is ready, asks DoorTrash, Youber Eats " +
+		"and Postmeh at once and takes every quote that arrives. RequestMany to three queue groups.",
+}
+
+// courierReplyNote explains a courier's answer to a quote or a booking.
+func courierReplyNote(asked, code string) string {
+	switch {
+	case asked == pizza.SubjectCourierQuote && code == "":
+		return "A courier's price. Each busy driver makes it dearer. One of up to three replies."
+	case asked == pizza.SubjectCourierQuote:
+		return "This courier has no free drivers, so it answers with a service error code, not a price."
+	case code == pizza.FleetFull:
+		return "The courier filled up after it quoted. The kitchen books the next cheapest."
+	case code == "":
+		return "The courier holds a driver for this order until delivery."
+	}
+	return "The courier could not book. Service error."
 }
 
 var queueNotes = []struct{ has, note string }{
@@ -27,6 +44,11 @@ var queueNotes = []struct{ has, note string }{
 
 var storeNotes = []struct{ has, note string }{
 	{".claim.orders.", "Only one person can claim this. Cache lock."},
+	{".rush.calm", "Holds off the next rush. Cache add, so only one scheduler starts it."},
+	{".rush", "A lunch or dinner rush starts. A cache key that expires when it ends."},
+	{".turned-down.", "A courier turned an order away. Cache counter for the Stats page."},
+	{".booked.", "A courier's booking, so a repeated booking gets the same driver. Cache."},
+	{".couriers.", "A courier's driver goes out or comes back. One cache lock per driver."},
 	{"LARAVEL_LOCKS", "Keeps scheduled tasks and jobs from overlapping. Cache lock."},
 	{"LARAVEL_SESSIONS", "A visitor's session. Session store on JetStream KV."},
 	{"LARAVEL_FEATURES", "Who gets pineapple. Feature flags on JetStream KV."},
@@ -88,6 +110,9 @@ func missNote(key string) string {
 func noteOf(subject, payload string) string {
 	if note, ok := subjectNotes[subject]; ok {
 		return note
+	}
+	if isBooking(subject) {
+		return "The kitchen books the cheapest courier. Request and reply on a typed subject."
 	}
 	if strings.HasPrefix(subject, "laravel.queues.") {
 		if strings.HasPrefix(subject, "laravel.queues.delayed.") {

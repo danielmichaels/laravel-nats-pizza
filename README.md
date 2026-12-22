@@ -20,7 +20,8 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Your guest name | Sessions on JetStream KV |
 | Half the guests can't see the Hawaiian | Feature flag on JetStream KV |
 | Order limits per guest and per IP address | Rate limits on JetStream KV |
-| Rush hour and the nightly reset | Scheduler with a single runner |
+| Lunch and dinner rushes, and the nightly reset | Scheduler with a single runner, a task gated by `When`, and a cache key with a TTL (`pizza.rush`) |
+| DoorTrash, Youber Eats and Postmeh quote, and the kitchen books the cheapest | `RequestMany` to one queue group per courier (`pizza.couriers.quote`), typed booking subjects, service error codes, and `nats:listen --service` |
 | Who is online, on the Stats page | A KV bucket with a TTL, and a watcher |
 | The audit log | Queue group subscription with set concurrency |
 
@@ -43,7 +44,7 @@ go build -o app .
 bash deploy/start.sh
 ```
 
-Open http://localhost:8000. `deploy/start.sh` wipes the database and the NATS data, runs the migrations, and starts the web server, the queue worker, `nats:listen`, and the scheduler. The four processes share one embedded NATS server in `storage/nats`.
+Open http://localhost:8000. `deploy/start.sh` wipes the database and the NATS data, runs the migrations, and starts the web server, the queue worker, two `nats:listen` processes, and the scheduler. One listener runs the store's subscriptions (`--service=store`). The other runs the three couriers, DoorTrash, Youber Eats and Postmeh, as third parties (`--service=doortrash --service=youber --service=postmeh`). The five processes share one embedded NATS server in `storage/nats`.
 
 After you change a `.templ` file, run `go tool templ generate -path views`.
 

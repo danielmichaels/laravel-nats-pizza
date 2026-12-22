@@ -23,6 +23,12 @@ var All = []db.Migration{
 			table.Integer("receipt_delivery").Default(0)
 		})
 	}},
+	{Name: "2026_12_22_000001_add_order_courier", Run: func(ctx context.Context) error {
+		return schema.Alter(ctx, "orders", func(table *schema.Blueprint) {
+			table.String("courier").Default("")
+			table.Integer("courier_cents").Default(0)
+		})
+	}},
 }
 
 func createOrdersTable(ctx context.Context) error {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -62,7 +63,11 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 	if err != nil {
 		return views.Board{}, err
 	}
-	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Recent: recent, Lanes: []views.Lane{
+	couriers, err := courierRows(ctx, open)
+	if err != nil {
+		return views.Board{}, err
+	}
+	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Recent: recent, Couriers: couriers, Lanes: []views.Lane{
 		{Stage: models.Waiting, Title: "Kitchen", Empty: "No tickets right now."},
 		{Stage: models.Baking, Title: "Oven", Empty: "The oven is empty."},
 		{Stage: models.Ready, Title: "Ready", Empty: "Nothing to deliver yet."},
@@ -74,6 +79,28 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 		b.Lanes[i].Orders = append(b.Lanes[i].Orders, o)
 	}
 	return b.WithSharedViews(), nil
+}
+
+// courierRows lists the couriers, then the store's van, with their totals
+// and the drivers that open orders hold now.
+func courierRows(ctx context.Context, open []models.Order) ([]views.CourierRow, error) {
+	totals, turned, err := pizza.CourierStats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]views.CourierRow, 0, len(pizza.Couriers)+1)
+	for _, c := range pizza.Couriers {
+		rows = append(rows, views.CourierRow{Name: c.Name, Fleet: c.Fleet, Totals: totals[c.Slug], TurnedDown: turned[c.Slug]})
+	}
+	rows = append(rows, views.CourierRow{Name: pizza.CourierName(pizza.OwnVan), Totals: totals[pizza.OwnVan]})
+	for _, o := range open {
+		if i := slices.IndexFunc(pizza.Couriers, func(c pizza.Courier) bool { return c.Slug == o.Courier }); i >= 0 {
+			rows[i].Busy++
+		} else if o.Courier == pizza.OwnVan {
+			rows[len(rows)-1].Busy++
+		}
+	}
+	return rows, nil
 }
 
 var (

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Starts the whole store on one machine: the web server, the queue worker,
-# nats:listen, and the scheduler, which share one embedded NATS server.
+# the store's nats:listen, the couriers' nats:listen, and the scheduler,
+# which share one embedded NATS server. The couriers run apart from the
+# store, as third parties would.
 # Every start wipes the database and NATS, so the store opens fresh after
 # each deploy, crash, and nightly reset. When any process exits, the script
 # stops the others and exits, and Fly restarts the machine.
@@ -12,10 +14,11 @@ rm -rf storage/nats database.sqlite database.sqlite-*
 
 "$APP" serve &
 "$APP" queue:work --concurrency=16 --sleep=0 &
-"$APP" nats:listen &
+"$APP" nats:listen --service=store &
+"$APP" nats:listen --service=doortrash --service=youber --service=postmeh &
 "$APP" schedule:work &
 
-# stop signals only the four processes and waits for them to finish
+# stop signals only the five processes and waits for them to finish
 # their work. Signalling the whole group would signal this script too.
 stop() {
 	trap - TERM INT

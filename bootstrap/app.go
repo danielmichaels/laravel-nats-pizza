@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -48,7 +47,7 @@ func Options() laravel.Options {
 	var trustedProxy string
 	return laravel.Options{
 		Packages: []laravel.Package{laravelnats.Install(func(cfg *laravelnats.Config) {
-			cfg.Subscriptions = pizza.Subscriptions
+			cfg.Services = pizza.Services
 			cfg.EventsSubjects = pizza.EventsSubjects
 			cfg.EventsMaxAge = 24 * time.Hour
 			cfg.ConfigureEvents = maxBytes(32 << 20)
@@ -87,7 +86,9 @@ func Options() laravel.Options {
 		Workflows:  []any{pizza.Deliver{}},
 		Schedule: func(ctx context.Context, s *schedule.Schedule) {
 			s.Call("driver locations", pizza.PublishLocations).EverySecond().OnOneRunner()
-			s.Call("rush hour", rushHour).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()
+			s.Call("quiet store", pizza.QuietOrder).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()
+			s.Call("start a rush", pizza.StartRush).EveryMinute().OnOneRunner()
+			s.Call("rush orders", pizza.RushOrder).EverySecond().OnOneRunner().WithoutOverlapping().When(pizza.InRush)
 			s.Command("workflow:recover").EveryFiveMinutes()
 			s.Call("nightly reset", func(ctx context.Context) error {
 				slog.InfoContext(ctx, "closing the store for the nightly reset")
@@ -96,21 +97,6 @@ func Options() laravel.Options {
 			}).DailyAt("06:00")
 		},
 	}
-}
-
-// rushHour places a bot order when the store is quiet, so the board is
-// never empty.
-func rushHour(ctx context.Context) error {
-	open, err := pizza.Open(ctx)
-	if err != nil || open >= 6 {
-		return err
-	}
-	menu, err := pizza.Menu(ctx)
-	if err != nil {
-		return err
-	}
-	_, err = pizza.Place(ctx, &pizza.Guest{ID: pizza.BotID, Name: pizza.Name() + " (bot)"}, menu[rand.IntN(len(menu))])
-	return err
 }
 
 // finishError sends a form whose session expired back to the form, and

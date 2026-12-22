@@ -42,11 +42,11 @@ type batch struct {
 }
 
 type update struct {
-	rate, cars web.Event
-	online     func() (presencePatch, error)
-	changes    func() (presencePatch, error)
-	changed    map[int64]string
-	rejected   map[string]bool
+	rate, cars, rush web.Event
+	online           func() (presencePatch, error)
+	changes          func() (presencePatch, error)
+	changed          map[int64]string
+	rejected         map[string]bool
 }
 
 type presencePatch struct {
@@ -96,7 +96,9 @@ func renderPresence(old, list []pizza.Presence) (presencePatch, error) {
 	return p, nil
 }
 
-func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
+// join adds a viewer to the shared feed. A new feed asks current for the
+// rush that is on, because it missed the cache write that started it.
+func join(nc *nats.Conn, kv jetstream.KeyValue, current func() *pizza.Rush) (chan batch, func(), error) {
 	feed.Lock()
 	defer feed.Unlock()
 	b := feed.current
@@ -114,6 +116,7 @@ func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
 			sub.Unsubscribe()
 			return nil, nil, err
 		}
+		rush := current()
 		b = &broadcast{clients: make(map[chan batch]struct{}), cancel: cancel}
 		feed.current = b
 		boards.invalidate()
@@ -123,7 +126,7 @@ func join(nc *nats.Conn, kv jetstream.KeyValue) (chan batch, func(), error) {
 			defer sub.Unsubscribe()
 			defer watcher.Stop()
 			defer b.shutdown()
-			b.run(ctx, sub, msgs, watcher.Updates())
+			b.run(ctx, sub, msgs, watcher.Updates(), rush)
 		}()
 	}
 	ch := make(chan batch, 8)
@@ -176,7 +179,7 @@ var errFeedClosed = errors.New("live feed interrupted")
 // IDs survive navigation because the browser retains the wire across pages.
 var rowIDs atomic.Int64
 
-func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan *nats.Msg, updates <-chan jetstream.KeyValueEntry) {
+func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan *nats.Msg, updates <-chan jetstream.KeyValueEntry, rush *pizza.Rush) {
 	flush := time.NewTicker(200 * time.Millisecond)
 	defer flush.Stop()
 	second := time.NewTicker(time.Second)
@@ -188,8 +191,8 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 	presenceDirty := true
 	cars := map[int64]views.Car{}
 	seen := map[int64]time.Time{}
-	var carPatch web.Event
-	mapDirty := false
+	var carPatch, rushPatch web.Event
+	mapDirty, rushDirty := false, true
 	changed := make(map[int64]string)
 	var rejected map[string]bool
 	count := 0
@@ -212,6 +215,12 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				return
 			}
 			count++
+			if isRushWrite(m.Subject) {
+				var r pizza.Rush
+				if json.Unmarshal(m.Data, &r) == nil {
+					rush, rushDirty = &r, true
+				}
+			}
 			if strings.HasPrefix(m.Subject, "$KV.") && len(m.Data) > 0 {
 				if _, guest, ok := strings.Cut(m.Subject, "."+pizza.RejectionPrefix); ok {
 					if rejected == nil {
@@ -279,6 +288,16 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 					mapDirty = true
 				}
 			}
+			if rush != nil && !time.Now().Before(rush.Until) {
+				rush, rushDirty = nil, true
+			}
+			if rushDirty {
+				rushPatch, err = publicPatch(views.RushBanner(rush))
+				if err != nil {
+					return
+				}
+				rushDirty = false
+			}
 			if mapDirty {
 				positions := make([]views.Car, 0, len(cars))
 				for _, c := range cars {
@@ -291,7 +310,7 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				}
 				mapDirty = false
 			}
-			u := &update{rate: rate, cars: carPatch, rejected: rejected}
+			u := &update{rate: rate, cars: carPatch, rush: rushPatch, rejected: rejected}
 			if presenceDirty {
 				old, list := previous, online.List()
 				u.online = sync.OnceValues(func() (presencePatch, error) { return renderPresence(nil, list) })

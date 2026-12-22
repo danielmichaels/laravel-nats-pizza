@@ -111,7 +111,7 @@ templ lineOrder(b Board, o models.Order, mine bool) {
 		switch  {
 			case o.Status == models.Waiting:
 				@claim(postURL("/kitchen/%d", o.ID), "Accept", o)
-			case o.Status == models.Ready:
+			case o.Status == models.Ready && o.Courier != "":
 				@claim(postURL("/drive/%d", o.ID), "Take it", o)
 			case mine && Rateable(o):
 				<form class="rate" method="post" action={ postURL("/orders/%d/rating", o.ID) } { stay()... }>
@@ -147,7 +147,20 @@ templ orderNote(o models.Order) {
 				in { secs(o.DeliveredAt.Sub(o.CreatedAt)) }
 			}
 		default:
-			to house { strconv.FormatInt(o.House+1, 10) }
+			if o.Status == models.Ready && o.Courier == "" {
+				finding a courier
+			} else {
+				@courierNote(o)
+				to house { strconv.FormatInt(o.House+1, 10) }
+			}
+	}
+}
+
+templ courierNote(o models.Order) {
+	if o.CourierCents > 0 {
+		{ pizza.CourierName(o.Courier) } { money(o.CourierCents) },
+	} else if o.Courier != "" {
+		{ pizza.CourierName(o.Courier) },
 	}
 }
 

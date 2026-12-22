@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/micro"
 
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/redact"
@@ -20,11 +21,32 @@ const workerCheckEvery = 10 * time.Second
 
 type wireFeed struct {
 	polled int
-	// Only the actual replies to observed quote requests bypass sampling.
-	quotes map[string]time.Time
+	// Only the actual replies to observed store requests bypass sampling.
+	quotes map[string]asked
 	checks map[string]time.Time
 	hidden map[string]time.Time
 	reads  map[string]kvLookup
+}
+
+type asked struct {
+	subject string
+	at      time.Time
+}
+
+// asksStore reports whether a request goes to the store or a courier.
+// Every courier answers a courier quote, so its inbox takes several replies.
+func asksStore(subject string) bool {
+	return subject == pizza.SubjectQuote || subject == pizza.SubjectCourierQuote || isBooking(subject)
+}
+
+// isRushWrite matches the cache write that starts a rush, whatever the
+// cache prefix.
+func isRushWrite(subject string) bool {
+	return strings.HasPrefix(subject, "$KV.LARAVEL_CACHE.") && strings.HasSuffix(subject, "."+pizza.RushKey)
+}
+
+func isBooking(subject string) bool {
+	return strings.HasPrefix(subject, "pizza.couriers.") && strings.HasSuffix(subject, ".book")
 }
 
 type kvLookup struct {
@@ -33,14 +55,14 @@ type kvLookup struct {
 }
 
 func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
-	if m.Subject == pizza.SubjectQuote && strings.HasPrefix(m.Reply, "_INBOX.") {
+	if asksStore(m.Subject) && strings.HasPrefix(m.Reply, "_INBOX.") {
 		if f.quotes == nil {
-			f.quotes = make(map[string]time.Time)
+			f.quotes = make(map[string]asked)
 		}
-		f.quotes[m.Reply] = time.Now()
+		f.quotes[m.Reply] = asked{m.Subject, time.Now()}
 	}
-	_, quoted := f.quotes[m.Subject]
-	if quoted {
+	ask, quoted := f.quotes[m.Subject]
+	if quoted && ask.subject != pizza.SubjectCourierQuote {
 		delete(f.quotes, m.Subject)
 	}
 	if f.repeatsCheck(m) {
@@ -61,7 +83,9 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 		f.polled++
 	}
 	row.Store = store
-	if quoted {
+	if quoted && ask.subject != pizza.SubjectQuote {
+		row.Note = courierReplyNote(ask.subject, m.Header.Get(micro.ErrorCodeHeader))
+	} else if quoted {
 		row.Note = "The price comes back. Request and reply."
 		label := m.Header.Get(pizza.PricingHeader)
 		if note, ok := quotePricing[label]; ok {
@@ -143,8 +167,8 @@ func (f *wireFeed) reset() {
 			delete(f.reads, reply)
 		}
 	}
-	for reply, start := range f.quotes {
-		if time.Since(start) > 5*time.Second {
+	for reply, a := range f.quotes {
+		if time.Since(a.at) > 5*time.Second {
 			delete(f.quotes, reply)
 		}
 	}
@@ -153,7 +177,9 @@ func (f *wireFeed) reset() {
 func isStore(s string) bool {
 	return strings.HasPrefix(s, "pizza.") ||
 		strings.HasPrefix(s, "laravel.queues.") ||
-		strings.HasPrefix(s, "$KV.LARAVEL_LOCKS.") && strings.Contains(s, ".claim.orders.")
+		strings.HasPrefix(s, "$KV.LARAVEL_LOCKS.") && (strings.Contains(s, ".claim.orders.") || strings.Contains(s, ".couriers.")) ||
+		strings.HasPrefix(s, "$KV.LARAVEL_CACHE.") && strings.Contains(s, ".couriers.") ||
+		isRushWrite(s)
 }
 
 // wireRow turns a NATS message into a row of the wire. It skips server
@@ -164,7 +190,7 @@ func wireRow(m *nats.Msg) (views.WireMsg, bool) {
 	switch {
 	case strings.HasPrefix(s, "$SYS."), strings.HasPrefix(s, "$JS.EVENT."),
 		strings.HasPrefix(s, "$JS.API.CONSUMER.MSG.NEXT."),
-		strings.HasPrefix(s, "_INBOX.") && len(m.Data) == 0:
+		strings.HasPrefix(s, "_INBOX.") && len(m.Data) == 0 && m.Header.Get(micro.ErrorCodeHeader) == "":
 		return views.WireMsg{}, false
 	}
 	row := views.WireMsg{Time: time.Now().Format("15:04:05.000"), Kind: kindOf(s)}
@@ -197,7 +223,7 @@ func kindOf(s string) string {
 	switch {
 	case s == pizza.SubjectPlaced, s == pizza.SubjectDelivered:
 		return "durable"
-	case s == pizza.SubjectQuote:
+	case asksStore(s):
 		return "request"
 	case strings.HasPrefix(s, "pizza."):
 		return "core"
@@ -254,7 +280,7 @@ func privateValue(subject string) bool {
 func publicHeader(name string) bool {
 	switch strings.ToLower(name) {
 	case "nats-msg-id", "nats-schedule", "nats-schedule-target", "nats-expected-last-subject-sequence",
-		"nats-ttl", "nats-rollup", "kv-operation", "laravel-expires", "nats-service-error-code":
+		"nats-ttl", "nats-rollup", "kv-operation", "laravel-expires", "nats-service-error-code", "nats-service-error":
 		return true
 	}
 	return false
