@@ -2,6 +2,8 @@ package pizza
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"go.laravel.com/date"
@@ -32,7 +34,7 @@ type Deliver struct {
 func (Deliver) WorkflowName() string { return "orders.deliver" }
 
 func (d Deliver) Handle(run *workflow.Run) error {
-	cook, err := waitOrBot(run, KitchenToken(d.OrderID), "send a bot cook")
+	cook, err := waitOrBot(run, KitchenToken(d.OrderID), "send a bot cook", "bot")
 	if err != nil {
 		return err
 	}
@@ -45,7 +47,18 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err := run.Do("take it out of the oven", d.set(models.Ready, db.Values{})); err != nil {
 		return err
 	}
-	driver, err := waitOrBot(run, DriverToken(d.OrderID), "send a bot driver")
+	booking, err := d.bookCourier(run)
+	if err != nil {
+		return err
+	}
+	if err := run.Do("hand it to the courier", d.set(models.Ready, db.Values{"courier": booking.Courier, "courier_cents": booking.Cents})); err != nil {
+		return err
+	}
+	bot := CourierName(booking.Courier) + " bot"
+	if booking.Courier == OwnVan {
+		bot = "van bot"
+	}
+	driver, err := waitOrBot(run, DriverToken(d.OrderID), "send a bot driver", bot)
 	if err != nil {
 		return err
 	}
@@ -55,7 +68,7 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err := run.Sleep(DriveFor, workflow.Named("drive")); err != nil {
 		return err
 	}
-	if err := run.Do("hand it over", d.handOver(driver)); err != nil {
+	if err := run.Do("hand it over", d.handOver(driver, booking.Courier)); err != nil {
 		return err
 	}
 	rating, ok, err := run.WaitWithin(RatingToken(d.OrderID), RateWithin)
@@ -71,13 +84,13 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	})
 }
 
-func waitOrBot(run *workflow.Run, token workflow.Token[string], bot string) (string, error) {
+func waitOrBot(run *workflow.Run, token workflow.Token[string], bot, label string) (string, error) {
 	who, ok, err := run.WaitWithin(token, BotAfter)
 	if err != nil || ok {
 		return who, err
 	}
 	return run.Step(bot, func(ctx context.Context) (string, error) {
-		return Name() + " (bot)", nil
+		return Name() + " (" + label + ")", nil
 	})
 }
 
@@ -110,7 +123,36 @@ func locationAt(order models.Order, now time.Time) Location {
 	return Location{OrderID: order.ID, Driver: order.DriverName, House: house, X: at[0], Y: at[1]}
 }
 
-func (d Deliver) handOver(driver string) func(ctx context.Context) error {
+// bookCourier books the cheapest courier when the pizza is ready. While
+// every fleet is full, the run sleeps and asks again. After CourierTries the
+// store's own van takes the order.
+func (d Deliver) bookCourier(run *workflow.Run) (Booking, error) {
+	for try := 1; try <= CourierTries; try++ {
+		b, err := run.Step(fmt.Sprintf("book a courier, try %d", try), func(ctx context.Context) (Booking, error) {
+			order, err := model.Find[models.Order](ctx, d.OrderID)
+			if err != nil {
+				return Booking{}, err
+			}
+			b, err := BookCheapest(ctx, d.OrderID, int(order.House))
+			if err != nil {
+				slog.WarnContext(ctx, "no courier booked", "order_id", d.OrderID, "error", err)
+			}
+			return b, nil
+		})
+		if err != nil || b.Courier != "" {
+			return b, err
+		}
+		if try == CourierTries {
+			break
+		}
+		if err := run.Sleep(CourierRetry, workflow.Named(fmt.Sprintf("wait for a courier, try %d", try))); err != nil {
+			return Booking{}, err
+		}
+	}
+	return Booking{Courier: OwnVan}, nil
+}
+
+func (d Deliver) handOver(driver, courier string) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		order, err := model.Find[models.Order](ctx, d.OrderID)
 		if err != nil {
@@ -121,7 +163,10 @@ func (d Deliver) handOver(driver string) func(ctx context.Context) error {
 			if err := setStatus(ctx, d.OrderID, models.Delivered, db.Values{"delivered_at": now}); err != nil {
 				return err
 			}
-			return event.Dispatch(ctx, OrderDelivered{OrderID: d.OrderID, Driver: driver, Seconds: now.Sub(order.CreatedAt).Seconds()})
+			return event.Dispatch(ctx, OrderDelivered{
+				OrderID: d.OrderID, Driver: driver, Seconds: now.Sub(order.CreatedAt).Seconds(),
+				Courier: courier, CourierCents: order.CourierCents, GuestCents: order.DeliveryCents,
+			})
 		})
 	}
 }

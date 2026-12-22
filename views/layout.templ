@@ -165,9 +165,23 @@ templ pageMain(p Page) {
 			<div id={ "stream-" + nonce() } hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup', retry: 'always', retryMaxCount: Infinity})" }></div>
 		}
 		@Flash(status(ctx))
+		@RushBanner(nil)
 		{ children... }
 		@footer()
 	</main>
+}
+
+// RushBanner starts empty on every page. The live feed fills it while a
+// rush is on, so a page render reads nothing from the cache.
+templ RushBanner(r *pizza.Rush) {
+	if r == nil {
+		<div id="rush"></div>
+	} else {
+		<p id="rush" class="rush" role="status">
+			<b>{ r.Name }.</b>
+			Bots are ordering every few seconds, so the couriers' drivers fill up and delivery costs more.
+		</p>
+	}
 }
 
 templ footer() {

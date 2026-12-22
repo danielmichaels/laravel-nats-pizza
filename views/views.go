@@ -172,6 +172,31 @@ func initials(name string) string {
 
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
+// signedMoney shows a gain with + and a loss with a real minus.
+func signedMoney(cents int64) string {
+	if cents < 0 {
+		return "−" + money(-cents)
+	}
+	return "+" + money(cents)
+}
+
+// CourierRow is one courier on the Stats page. Busy counts open orders that
+// hold one of its drivers. A zero Fleet is the store's own van.
+type CourierRow struct {
+	Name       string
+	Busy       int
+	Fleet      int
+	Totals     pizza.CourierTotals
+	TurnedDown int64
+}
+
+func (c CourierRow) averageFee() string {
+	if c.Totals.Deliveries == 0 {
+		return "–"
+	}
+	return money(c.Totals.CourierCents / c.Totals.Deliveries)
+}
+
 // receiptDelivery says which delivery of the OrderPlaced event printed the
 // receipt. Receipts printed before the store saved this say nothing.
 func receiptDelivery(o models.Order) string {
@@ -214,6 +239,7 @@ type Board struct {
 	Till      pizza.Till
 	Lanes     []Lane
 	Recent    []models.Order
+	Couriers  []CourierRow
 
 	Totals func() templ.Component
 	Stats  func() templ.Component

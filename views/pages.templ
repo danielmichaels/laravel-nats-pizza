@@ -253,12 +253,55 @@ templ stats(b Board) {
 			@figure("Taken", money(b.Till.Total()))
 		</dl>
 		<p class="soft">{ money(b.Till.Pizzas) } pizzas, { money(b.Till.Delivery) } delivery, { money(b.Till.Surcharges) } busy kitchen. Durable subscriptions replay the day's events into these counters.</p>
+		@courierTable(b.Couriers)
 		<h2>On the line</h2>
 		<dl class="figures">
 			for _, lane := range b.Lanes {
 				@figure(lane.Title, strconv.Itoa(len(lane.Orders)))
 			}
 		</dl>
+	</div>
+}
+
+templ courierTable(rows []CourierRow) {
+	{{ var paid, charged int64 }}
+	for _, c := range rows {
+		{{ paid, charged = paid+c.Totals.CourierCents, charged+c.Totals.GuestCents }}
+	}
+	<h2>Couriers</h2>
+	<p class="soft">
+		Each delivery event carries its courier and fee, and the stats subscription replays them into these totals. Margin is what guests paid for delivery minus what the courier charged. Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try.
+		{ fmt.Sprintf("Guests paid %s for delivery on these orders, and couriers charged %s.", money(charged), money(paid)) }
+	</p>
+	<div class="scroll">
+		<table class="couriers">
+			<thead><tr><th>Courier</th><th>Busy now</th><th>Delivered</th><th>Average fee</th><th>Paid to courier</th><th>Margin</th><th>Refusals</th></tr></thead>
+			<tbody>
+				for _, c := range rows {
+					<tr>
+						<td>{ c.Name }</td>
+						<td>
+							if c.Fleet > 0 {
+								{ fmt.Sprintf("%d of %d", c.Busy, c.Fleet) }
+							} else {
+								{ strconv.Itoa(c.Busy) }
+							}
+						</td>
+						<td>{ strconv.FormatInt(c.Totals.Deliveries, 10) }</td>
+						<td>{ c.averageFee() }</td>
+						<td>{ money(c.Totals.CourierCents) }</td>
+						<td>{ signedMoney(c.Totals.GuestCents - c.Totals.CourierCents) }</td>
+						<td>
+							if c.Fleet > 0 {
+								{ strconv.FormatInt(c.TurnedDown, 10) }
+							} else {
+								–
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
 	</div>
 }
 

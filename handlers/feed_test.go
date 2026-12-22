@@ -70,7 +70,7 @@ func TestStorePatchesOnlyTheMovedOrderWithEachViewersToken(t *testing.T) {
 	o := models.Order{ID: 7, GuestID: "owner", Status: models.Baking, UpdatedAt: time.Now()}
 	other := models.Order{ID: 8, Status: models.Baking, UpdatedAt: time.Now()}
 	before := views.Board{Open: 2, Lanes: []views.Lane{{Stage: models.Baking, Orders: []models.Order{o, other}}, {Stage: models.Ready}}}.WithSharedViews()
-	o.Status = models.Ready
+	o.Status, o.Courier = models.Ready, "youber"
 	after := views.Board{Open: 2, Lanes: []views.Lane{{Stage: models.Baking, Orders: []models.Order{other}}, {Stage: models.Ready, Orders: []models.Order{o}}}}.WithSharedViews()
 	for _, id := range []string{"guest", "owner"} {
 		r := web.NewRequest(httptest.NewRequest("GET", "/stream", nil))

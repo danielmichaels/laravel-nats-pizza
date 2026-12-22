@@ -29,11 +29,17 @@ func (OrderPlaced) PublishDurableOn() string { return SubjectPlaced }
 
 func (e OrderPlaced) MessageID() string { return fmt.Sprintf("order-placed-%d", e.OrderID) }
 
-// OrderDelivered is stored, so the stats replay every delivery.
+// OrderDelivered is stored, so the stats replay every delivery and each
+// courier frees its driver even after a restart.
 type OrderDelivered struct {
 	OrderID int64   `json:"order_id"`
 	Driver  string  `json:"driver"`
 	Seconds float64 `json:"seconds"`
+	// Courier frees its driver when the order arrives. CourierCents is what
+	// it charged the store, and GuestCents what the guest paid for delivery.
+	Courier      string `json:"courier,omitempty"`
+	CourierCents int64  `json:"courier_cents,omitempty"`
+	GuestCents   int64  `json:"guest_cents,omitempty"`
 }
 
 func (OrderDelivered) PublishDurableOn() string { return SubjectDelivered }
@@ -81,4 +87,7 @@ type Quote struct {
 	Surcharge int64  `json:"surcharge_cents"`
 	Delivery  int64  `json:"delivery_cents"`
 	Note      string `json:"note,omitempty"`
+	// Courier quoted Delivery at checkout. The kitchen books when the
+	// pizza is ready, maybe from another courier at another price.
+	Courier string `json:"courier,omitempty"`
 }

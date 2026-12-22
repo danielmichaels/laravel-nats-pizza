@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/cache"
@@ -209,16 +210,48 @@ func Price(ctx context.Context, req QuoteRequest) (Quote, error) {
 	if err != nil {
 		return Quote{}, err
 	}
-	q := Quote{Pizza: req.Cents, Delivery: DeliveryFee(req.House), Note: "menu price"}
+	q := Quote{Pizza: req.Cents, Note: "menu price"}
+	q.Delivery, q.Courier = deliveryQuote(ctx, req.House)
 	pricing := PricingMenu
 	if open >= 5 {
 		q.Surcharge = req.Cents / 10
 		q.Note = fmt.Sprintf("busy kitchen: %d open orders, +10%%", open)
 		pricing = PricingBusy
 	}
+	rush, err := CurrentRush(ctx)
+	if err != nil {
+		return Quote{}, err
+	}
+	if rush != nil {
+		q.Delivery += RushSurge
+		q.Note += fmt.Sprintf("; %s: +$%d.%02d delivery", strings.ToLower(rush.Name), RushSurge/100, RushSurge%100)
+	}
 	laravelnats.ReplyHeaders(ctx).Set(PricingHeader, pricing)
 	q.Cents = q.Pizza + q.Surcharge + q.Delivery
 	return q, nil
+}
+
+// RushSurge is added to the guest's delivery fee during a rush. Fleets fill
+// between checkout and booking, so the courier the kitchen books costs
+// more than the quote the guest saw. In a measured rush the gap averaged
+// $2.27 a delivery.
+const RushSurge = 225
+
+// deliveryQuote charges the guest the cheapest courier's price now. When
+// every courier is full or none answers in time, the guest pays the
+// distance fee of the store's own van. The kitchen books later, so the
+// courier it pays can cost more than the guest paid.
+func deliveryQuote(ctx context.Context, house int) (int64, string) {
+	ctx, cancel := context.WithTimeout(ctx, CheckoutCourierWithin)
+	defer cancel()
+	quotes, err := CourierQuotes(ctx, house)
+	if err != nil {
+		slog.WarnContext(ctx, "no courier quotes, charging the van's fee", "error", err)
+	}
+	if len(quotes) == 0 {
+		return DeliveryFee(house), OwnVan
+	}
+	return quotes[0].Cents, quotes[0].Courier
 }
 
 // DeliveryFee is $2.50, plus 10 cents for each 10 steps of the drive.

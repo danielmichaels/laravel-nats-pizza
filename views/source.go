@@ -50,6 +50,11 @@ var examples = []struct {
 		{"pizza/deliver.go", "func waitOrBot(", "\n}"},
 		{"pizza/orders.go", "func Claim[", "\n}"},
 	}},
+	{"couriers", "Book the cheapest courier", []excerpt{
+		{"pizza/couriers.go", "func CourierServices(", "\n}"},
+		{"pizza/couriers.go", "func BookCheapest(", "\n}"},
+		{"pizza/couriers.go", "func (c Courier) quote(", "\n}"},
+	}},
 	{"delivered", "Publish the delivery event", []excerpt{
 		{"pizza/deliver.go", "func (d Deliver) handOver", "\n}"},
 		{"pizza/messages.go", "func (OrderDelivered) PublishDurableOn", "e.OrderID) }"},

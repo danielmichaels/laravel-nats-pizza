@@ -3,7 +3,7 @@
 app = "laravel-nats-pizza"
 primary_region = "iad"
 
-# start.sh stops the four processes on SIGTERM, and the server waits up to
+# start.sh stops the five processes on SIGTERM, and the server waits up to
 # 20 seconds for open requests.
 kill_signal = "SIGTERM"
 kill_timeout = "25s"
