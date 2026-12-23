@@ -23,15 +23,22 @@ import (
 // Subscriptions are the store's own, run as nats:listen --service=store.
 var Subscriptions = []laravelnats.Subscription{
 	laravelnats.Subscribe(SubjectPlaced, queueReceipt).Durable("receipts"),
-	laravelnats.Subscribe(SubjectDelivered, countDelivery).Durable("stats").ReplayAll(),
-	laravelnats.Subscribe(SubjectPlaced, ring).Durable("till").ReplayAll(),
+	laravelnats.Subscribe(SubjectDelivered, countDelivery).Durable("stats"),
+	laravelnats.Subscribe(SubjectPlaced, ring).Durable("till"),
 	laravelnats.Subscribe(SubjectChanged, audit).Queue("audit").Concurrency(4),
-	laravelnats.Reply(SubjectQuote, Price),
 }
 
-// Services are what nats:listen handles: the store, and the couriers that
-// play third parties. Each process can run some of them with --service.
-var Services = append([]laravelnats.Service{{Name: "store", Subscriptions: Subscriptions}}, CourierServices()...)
+// PricingService answers quotes. Its version advertises it to NATS service
+// discovery, which lists only replies, so the store has no version.
+var PricingService = laravelnats.Service{
+	Name: "pricing", Version: ServiceVersion, Description: "Prices a pizza and its delivery",
+	Subscriptions: []laravelnats.Subscription{laravelnats.Reply(SubjectQuote, Price)},
+}
+
+// Services are what nats:listen handles: the store, its pricing, and the
+// couriers that play third parties. Each process can run some of them with
+// --service.
+var Services = append([]laravelnats.Service{{Name: "store", Subscriptions: Subscriptions}, PricingService}, CourierServices()...)
 
 // The receipt printer jams on the first delivery of about one order in
 // JamOneIn, at random, so JetStream delivers the event again.

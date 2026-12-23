@@ -14,6 +14,7 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Receipts print once, even when a message arrives twice | Durable subscription and a job with a deduplication ID |
 | Delivered count and average delivery time | Durable subscription that replays from the start into cache counters |
 | Price quote when you order | Request and reply (`pizza.pricing.quote`) |
+| Which services are running, on the Stats page | NATS service discovery: each service with a `Version` answers `$SRV.STATS` |
 | Live driver position on the map | Core NATS publish (`pizza.drivers.location`) |
 | The order and its message are saved together | Transactional outbox |
 | The menu | Cache (`cache.Remember`) on JetStream KV |
@@ -44,7 +45,15 @@ go build -o app .
 bash deploy/start.sh
 ```
 
-Open http://localhost:8000. `deploy/start.sh` wipes the database and the NATS data, runs the migrations, and starts the web server, the queue worker, two `nats:listen` processes, and the scheduler. One listener runs the store's subscriptions (`--service=store`). The other runs the three couriers, DoorTrash, Youber Eats and Postmeh, as third parties (`--service=doortrash --service=youber --service=postmeh`). The five processes share one embedded NATS server in `storage/nats`.
+Open http://localhost:8000. `deploy/start.sh` wipes the database and the NATS data, runs the migrations, and starts the web server, the queue worker, two `nats:listen` processes, and the scheduler. One listener runs the store's subscriptions and its pricing (`--service=store --service=pricing`). The other runs the three couriers, DoorTrash, Youber Eats and Postmeh, as third parties (`--service=doortrash --service=youber --service=postmeh`). The five processes share one embedded NATS server in `storage/nats`.
+
+Pricing and the three couriers advertise themselves to NATS service discovery. While the store runs, any NATS micro tool can find them:
+
+```sh
+nats micro ls
+nats micro info pricing
+nats micro stats doortrash
+```
 
 After you change a `.templ` file, run `go tool templ generate -path views`.
 

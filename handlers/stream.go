@@ -179,6 +179,7 @@ type viewer struct {
 	last      time.Time
 	cars      web.Event
 	rush      web.Event
+	services  web.Event
 	store     storeState
 	online    bool
 	run       workflow.RunID
@@ -257,7 +258,15 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 			return err
 		}
 		v.behind = !current
-		return patch(b.Stats())
+		if err := patch(b.Stats()); err != nil {
+			return err
+		}
+		found, _, err := services.get(r, loadServices)
+		if err != nil || found.Data == v.services.Data {
+			return err
+		}
+		v.services = found
+		return send(found)
 	case "run":
 		order, err := model.Find[models.Order](r, v.orderID)
 		if db.IsNotFound(err) {

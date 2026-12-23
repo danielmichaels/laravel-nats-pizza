@@ -237,6 +237,7 @@ templ StatsPage(b Board) {
 			<h1>Stats</h1>
 			<div>
 				@b.Stats()
+				@Services(nil)
 				@Online(nil)
 			</div>
 		</div>
@@ -302,6 +303,40 @@ templ courierTable(rows []CourierRow) {
 				}
 			</tbody>
 		</table>
+	</div>
+}
+
+templ Services(instances []pizza.ServiceInstance) {
+	<div id="services">
+		<h2>Services</h2>
+		<p class="soft">Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services. A courier's errors include the orders it turned away.</p>
+		if instances == nil {
+			<p class="soft">Asking which services are running…</p>
+		} else if len(instances) == 0 {
+			<p class="soft">No service answered.</p>
+		} else {
+			<div class="scroll">
+				<table class="services">
+					<thead><tr><th>Service</th><th>Version</th><th>Instance</th><th>Subject</th><th>Queue group</th><th>Requests</th><th>Errors</th><th>Average time</th></tr></thead>
+					<tbody>
+						for _, s := range instances {
+							for _, e := range s.Endpoints {
+								<tr>
+									<td>{ s.Name }</td>
+									<td>{ s.Version }</td>
+									<td class="mono" title={ s.ID }>{ s.ID[max(0, len(s.ID)-6):] }</td>
+									<td class="mono">{ e.Subject }</td>
+									<td class="mono">{ e.QueueGroup }</td>
+									<td>{ strconv.FormatInt(e.Requests, 10) }</td>
+									<td>{ strconv.FormatInt(e.Errors, 10) }</td>
+									<td>{ e.Average().Round(100 * time.Microsecond).String() }</td>
+								</tr>
+							}
+						}
+					</tbody>
+				</table>
+			</div>
+		}
 	</div>
 }
 

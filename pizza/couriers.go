@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"time"
 
 	"go.laravel.com/cache"
@@ -100,11 +101,15 @@ type Booking struct {
 func CourierServices() []laravelnats.Service {
 	services := make([]laravelnats.Service, 0, len(Couriers))
 	for _, c := range Couriers {
-		services = append(services, laravelnats.Service{Name: c.Slug, Subscriptions: []laravelnats.Subscription{
-			laravelnats.Reply(SubjectCourierQuote, c.quote).Queue(c.Slug),
-			laravelnats.Reply(c.book.String(), c.booking),
-			laravelnats.Subscribe(SubjectDelivered, c.release).Durable(c.Slug),
-		}})
+		services = append(services, laravelnats.Service{
+			Name: c.Slug, Version: ServiceVersion, Description: c.Name + " delivery quotes and bookings",
+			Metadata: map[string]string{"fleet": strconv.Itoa(c.Fleet)},
+			Subscriptions: []laravelnats.Subscription{
+				laravelnats.Reply(SubjectCourierQuote, c.quote).Queue(c.Slug),
+				laravelnats.Reply(c.book.String(), c.booking),
+				laravelnats.Subscribe(SubjectDelivered, c.release).Durable(c.Slug),
+			},
+		})
 	}
 	return services
 }

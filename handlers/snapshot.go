@@ -1,16 +1,23 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"time"
 
+	"go.laravel.com/web"
+
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
 
 // Page reads can be a few seconds behind. Never use these snapshots to
 // decide whether to accept a write.
 var boards snapshot[views.Board]
+
+// Every viewer of the Stats page shares one discovery request.
+var services = snapshot[web.Event]{every: 5 * time.Second}
 
 const (
 	fresh       = time.Second
@@ -25,6 +32,8 @@ const (
 // values and their slices are immutable.
 type snapshot[T any] struct {
 	now func() time.Time
+	// every replaces fresh when it is set.
+	every time.Duration
 
 	mu        sync.Mutex
 	value     T
@@ -61,7 +70,7 @@ func (s *snapshot[T]) get(ctx context.Context, fetch func(context.Context) (T, e
 		s.mu.Lock()
 		now := s.clock()
 		current := s.loaded && s.loadedGen == s.gen
-		if current && now.Sub(s.loadedAt) < fresh {
+		if current && now.Sub(s.loadedAt) < cmp.Or(s.every, fresh) {
 			v := s.value
 			s.mu.Unlock()
 			return v, true, nil
@@ -157,4 +166,12 @@ func (s *snapshot[T]) stats() (int, time.Duration) {
 func board(ctx context.Context) (views.Board, error) {
 	b, _, err := boards.get(ctx, loadBoard)
 	return b, err
+}
+
+func loadServices(ctx context.Context) (web.Event, error) {
+	instances, err := pizza.Discover(ctx)
+	if err != nil {
+		return web.Event{}, err
+	}
+	return publicPatch(views.Services(instances))
 }

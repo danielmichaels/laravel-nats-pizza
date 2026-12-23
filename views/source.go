@@ -2,15 +2,15 @@ package views
 
 import (
 	"context"
-	"embed"
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"io/fs"
 	"strings"
 	"sync"
 )
 
-var Source embed.FS
+var Source fs.FS
 
 type excerpt struct {
 	file, start, end string
@@ -26,7 +26,7 @@ var examples = []struct {
 	}},
 	{"quote", "Request a price", []excerpt{
 		{"pizza/orders.go", "const QuoteWithin", "\n}"},
-		{"pizza/listen.go", "laravelnats.Reply(SubjectQuote", "Price),"},
+		{"pizza/listen.go", "var PricingService", "\n}"},
 		{"pizza/orders.go", "func Price(", "\n}"},
 	}},
 	{"save", "Save the order and start delivery", []excerpt{
@@ -35,7 +35,7 @@ var examples = []struct {
 	{"placed", "Publish the order to JetStream", []excerpt{
 		{"pizza/messages.go", "func (OrderPlaced) PublishDurableOn", "e.OrderID) }"},
 		{"pizza/listen.go", "laravelnats.Subscribe(SubjectPlaced, queueReceipt", "Durable(\"receipts\"),"},
-		{"pizza/listen.go", "laravelnats.Subscribe(SubjectPlaced, ring", "ReplayAll(),"},
+		{"pizza/listen.go", "laravelnats.Subscribe(SubjectPlaced, ring", "Durable(\"till\"),"},
 	}},
 	{"receipt", "Queue the receipt once", []excerpt{
 		{"pizza/listen.go", "func queueReceipt(", "\n}"},
@@ -60,7 +60,7 @@ var examples = []struct {
 		{"pizza/messages.go", "func (OrderDelivered) PublishDurableOn", "e.OrderID) }"},
 	}},
 	{"stats", "Count the delivery", []excerpt{
-		{"pizza/listen.go", "laravelnats.Subscribe(SubjectDelivered", "ReplayAll(),"},
+		{"pizza/listen.go", "laravelnats.Subscribe(SubjectDelivered", "Durable(\"stats\"),"},
 		{"pizza/listen.go", "func countDelivery(", "\n}"},
 		{"pizza/listen.go", "func countOnce[", "\n}"},
 	}},
@@ -87,7 +87,7 @@ func SourceHTML(id string) (string, error) {
 }
 
 func (e excerpt) read() (code, url string) {
-	data, _ := Source.ReadFile(e.file)
+	data, _ := fs.ReadFile(Source, e.file)
 	before, rest, found := strings.Cut(string(data), e.start)
 	body, _, ended := strings.Cut(rest, e.end)
 	ref := Commit

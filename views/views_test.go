@@ -1,6 +1,7 @@
 package views
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -23,5 +24,16 @@ func TestDeliveredKeepsTheGuestsRateableOrders(t *testing.T) {
 	}
 	if len(ids) != 4 || ids[3] != 4 {
 		t.Errorf("showed %v, want the latest three and order 4", ids)
+	}
+}
+
+func TestEveryGoExampleFindsItsCode(t *testing.T) {
+	Source = os.DirFS("..")
+	for _, example := range examples {
+		for _, part := range example.parts {
+			if code, _ := part.read(); code == "" {
+				t.Errorf("%s: %s has no code from %q to %q", example.id, part.file, part.start, part.end)
+			}
+		}
 	}
 }

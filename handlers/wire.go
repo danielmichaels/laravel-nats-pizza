@@ -45,6 +45,10 @@ func isRushWrite(subject string) bool {
 	return strings.HasPrefix(subject, "$KV.LARAVEL_CACHE.") && strings.HasSuffix(subject, "."+pizza.RushKey)
 }
 
+// isDiscovery matches the NATS micro protocol's requests, from the Stats page
+// or a tool such as nats micro ls. Every service answers in the same inbox.
+func isDiscovery(subject string) bool { return strings.HasPrefix(subject, "$SRV.") }
+
 func isBooking(subject string) bool {
 	return strings.HasPrefix(subject, "pizza.couriers.") && strings.HasSuffix(subject, ".book")
 }
@@ -55,14 +59,14 @@ type kvLookup struct {
 }
 
 func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
-	if asksStore(m.Subject) && strings.HasPrefix(m.Reply, "_INBOX.") {
+	if (asksStore(m.Subject) || isDiscovery(m.Subject)) && strings.HasPrefix(m.Reply, "_INBOX.") {
 		if f.quotes == nil {
 			f.quotes = make(map[string]asked)
 		}
 		f.quotes[m.Reply] = asked{m.Subject, time.Now()}
 	}
 	ask, quoted := f.quotes[m.Subject]
-	if quoted && ask.subject != pizza.SubjectCourierQuote {
+	if quoted && ask.subject != pizza.SubjectCourierQuote && !isDiscovery(ask.subject) {
 		delete(f.quotes, m.Subject)
 	}
 	if f.repeatsCheck(m) {
@@ -83,7 +87,9 @@ func (f *wireFeed) take(m *nats.Msg) (views.WireMsg, bool) {
 		f.polled++
 	}
 	row.Store = store
-	if quoted && ask.subject != pizza.SubjectQuote {
+	if quoted && isDiscovery(ask.subject) {
+		row.Note = discoveryReplyNote
+	} else if quoted && ask.subject != pizza.SubjectQuote {
 		row.Note = courierReplyNote(ask.subject, m.Header.Get(micro.ErrorCodeHeader))
 	} else if quoted {
 		row.Note = "The price comes back. Request and reply."
@@ -179,7 +185,7 @@ func isStore(s string) bool {
 		strings.HasPrefix(s, "laravel.queues.") ||
 		strings.HasPrefix(s, "$KV.LARAVEL_LOCKS.") && (strings.Contains(s, ".claim.orders.") || strings.Contains(s, ".couriers.")) ||
 		strings.HasPrefix(s, "$KV.LARAVEL_CACHE.") && strings.Contains(s, ".couriers.") ||
-		isRushWrite(s)
+		isRushWrite(s) || isDiscovery(s)
 }
 
 // wireRow turns a NATS message into a row of the wire. It skips server
@@ -223,7 +229,7 @@ func kindOf(s string) string {
 	switch {
 	case s == pizza.SubjectPlaced, s == pizza.SubjectDelivered:
 		return "durable"
-	case asksStore(s):
+	case asksStore(s), isDiscovery(s):
 		return "request"
 	case strings.HasPrefix(s, "pizza."):
 		return "core"

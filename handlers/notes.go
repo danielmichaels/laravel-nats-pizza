@@ -21,6 +21,8 @@ var subjectNotes = map[string]string{
 		"and Postmeh at once and takes every quote that arrives. RequestMany to three queue groups.",
 }
 
+const discoveryReplyNote = "A running service names its version, endpoints and request counts. NATS service discovery."
+
 // courierReplyNote explains a courier's answer to a quote or a booking.
 func courierReplyNote(asked, code string) string {
 	switch {
@@ -79,7 +81,7 @@ func receiptRetryNote(m *nats.Msg) string {
 		return ""
 	}
 	t := strings.Split(m.Subject, ".")
-	if len(t) != 9 || !strings.HasSuffix(t[3], "receipts") {
+	if len(t) != 9 || t[3] != "receipts" {
 		return ""
 	}
 	delivery, err1 := strconv.ParseUint(t[4], 10, 64)
@@ -110,6 +112,9 @@ func missNote(key string) string {
 func noteOf(subject, payload string) string {
 	if note, ok := subjectNotes[subject]; ok {
 		return note
+	}
+	if isDiscovery(subject) {
+		return "Asks every running service to describe itself. NATS service discovery."
 	}
 	if isBooking(subject) {
 		return "The kitchen books the cheapest courier. Request and reply on a typed subject."
