@@ -309,7 +309,8 @@ templ courierTable(rows []CourierRow) {
 templ Services(instances []pizza.ServiceInstance) {
 	<div id="services">
 		<h2>Services</h2>
-		<p class="soft">Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services. A courier's errors include the orders it turned away.</p>
+		<p class="soft">Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services. A full courier refuses the order, and NATS counts each refusal as an error.</p>
+		<p class="soft">A queue group hands each request to one of its members. Each courier quotes in its own group, so one request gets a price from all three. Pricing and bookings share the default group, <code>q</code>, so copies of a service split the work.</p>
 		if instances == nil {
 			<p class="soft">Asking which services are running…</p>
 		} else if len(instances) == 0 {
@@ -325,7 +326,12 @@ templ Services(instances []pizza.ServiceInstance) {
 									<td>{ s.Name }</td>
 									<td>{ s.Version }</td>
 									<td class="mono" title={ s.ID }>{ s.ID[max(0, len(s.ID)-6):] }</td>
-									<td class="mono">{ e.Subject }</td>
+									<td>
+										<span class="mono">{ e.Subject }</span>
+										if e.LastError != "" {
+											<span class="last-error">Last error: { e.LastErrorDescription() }</span>
+										}
+									</td>
 									<td class="mono">{ e.QueueGroup }</td>
 									<td>{ strconv.FormatInt(e.Requests, 10) }</td>
 									<td>{ strconv.FormatInt(e.Errors, 10) }</td>
