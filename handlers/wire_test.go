@@ -110,11 +110,11 @@ func TestWireExplainsReceiptRetriesPastThePollingLimit(t *testing.T) {
 	for _, tc := range []struct {
 		subject, data, note string
 	}{
-		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.1.8.9.1797833386297812370.0", `-NAK {"delay": 1000000000}`, "delivery 1 of event #8"},
-		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.2.8.10.1797833386297812370.0", "+ACK", "Delivery 2 of event #8"},
-		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.1.7.8.1797833386273974778.0", "+ACK", ""},
-		{"$JS.ACK.LARAVEL_EVENTS.pizza_till.1.8.8.1797833386297812370.0", `-NAK {"delay": 1000000000}`, ""},
-		{"$JS.ACK.LARAVEL_EVENTS.pizza_receipts.one.8.9.1797833386297812370.0", `-NAK`, ""},
+		{"$JS.ACK.LARAVEL_EVENTS.receipts.1.8.9.1797833386297812370.0", `-NAK {"delay": 1000000000}`, "delivery 1 of event #8"},
+		{"$JS.ACK.LARAVEL_EVENTS.receipts.2.8.10.1797833386297812370.0", "+ACK", "Delivery 2 of event #8"},
+		{"$JS.ACK.LARAVEL_EVENTS.receipts.1.7.8.1797833386273974778.0", "+ACK", ""},
+		{"$JS.ACK.LARAVEL_EVENTS.till.1.8.8.1797833386297812370.0", `-NAK {"delay": 1000000000}`, ""},
+		{"$JS.ACK.LARAVEL_EVENTS.receipts.one.8.9.1797833386297812370.0", `-NAK`, ""},
 	} {
 		feed := wireFeed{polled: pollingPerSecond}
 		row, ok := feed.take(&nats.Msg{Subject: tc.subject, Data: []byte(tc.data)})
@@ -181,5 +181,21 @@ func TestWireShowsEveryCourierReplyIncludingRefusals(t *testing.T) {
 	}
 	if _, ok := feed.take(&nats.Msg{Subject: "_INBOX.other"}); ok {
 		t.Fatal("showed an empty reply that is not a service error")
+	}
+}
+
+func TestWireShowsEveryServiceThatAnswersDiscovery(t *testing.T) {
+	feed := wireFeed{polled: pollingPerSecond}
+	req := nats.NewMsg(pizza.SubjectServiceStats)
+	req.Reply = "_INBOX.discovery"
+	if row, ok := feed.take(req); !ok || row.Kind != "request" {
+		t.Fatalf("request shown %v as %q", ok, row.Kind)
+	}
+	for _, name := range []string{"pricing", "doortrash"} {
+		reply := nats.NewMsg(req.Reply)
+		reply.Data = []byte(`{"name":"` + name + `"}`)
+		if row, ok := feed.take(reply); !ok || row.Note != discoveryReplyNote {
+			t.Errorf("%s's answer shown %v with note %q", name, ok, row.Note)
+		}
 	}
 }

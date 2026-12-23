@@ -154,7 +154,7 @@ func dispatchOrder(r *web.Request, g *pizza.Guest, p pizza.Pizza, formID string)
 	if _, err := rate.Attempt(r, "order:"+g.ID, guestLimit); err != nil {
 		return err
 	}
-	if _, err := rate.Attempt(r, "order-ip:"+r.IP(), ipLimit); err != nil {
+	if _, err := rate.Attempt(r, "order-ip:"+r.IPNetwork(), ipLimit); err != nil {
 		return err
 	}
 	open, err := pizza.Open(r)

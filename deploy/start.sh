@@ -14,7 +14,7 @@ rm -rf storage/nats database.sqlite database.sqlite-*
 
 "$APP" serve &
 "$APP" queue:work --concurrency=16 --sleep=0 &
-"$APP" nats:listen --service=store &
+"$APP" nats:listen --service=store --service=pricing &
 "$APP" nats:listen --service=doortrash --service=youber --service=postmeh &
 "$APP" schedule:work &
 

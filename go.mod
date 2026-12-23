@@ -4,10 +4,10 @@ go 1.27.5
 
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/danielmichaels/laravel-nats v0.8.0
+	github.com/danielmichaels/laravel-nats v0.8.1-0.20261223020748-cad8375e9604
 	github.com/nats-io/nats.go v1.56.0
 	github.com/nats-io/nuid v1.0.1
-	go.laravel.com v0.4.0
+	go.laravel.com v0.5.0
 )
 
 require (
