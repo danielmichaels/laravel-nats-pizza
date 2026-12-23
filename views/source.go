@@ -54,6 +54,9 @@ var examples = []struct {
 		{"pizza/couriers.go", "func CourierServices(", "\n}"},
 		{"pizza/couriers.go", "func BookCheapest(", "\n}"},
 		{"pizza/couriers.go", "func (c Courier) quote(", "\n}"},
+		{"pizza/couriers.go", "func (c Courier) turnDown(", "\n}"},
+		{"pizza/listen.go", "laravelnats.Event[CourierRefused]", "Queue(\"refusals\"),"},
+		{"pizza/listen.go", "func CountRefusal(", "\n}"},
 	}},
 	{"delivered", "Publish the delivery event", []excerpt{
 		{"pizza/deliver.go", "func (d Deliver) handOver", "\n}"},

@@ -78,6 +78,7 @@ func Options() laravel.Options {
 		Features:   pizza.Features,
 		Jobs:       []any{pizza.PrintReceipt{}, pizza.PlaceOrder{}},
 		Workflows:  []any{pizza.Deliver{}},
+		Listeners:  []laravel.Listener{laravel.Listen(pizza.CountRefusal)},
 		Schedule: func(ctx context.Context, s *schedule.Schedule) {
 			s.Call("driver locations", pizza.PublishLocations).EverySecond().OnOneRunner()
 			s.Call("quiet store", pizza.QuietOrder).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()

@@ -755,7 +755,7 @@ func courierTable(rows []CourierRow) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "</p><details class=\"help soft\" data-preserve-attr=\"open\"><summary>How this works</summary><p>Each delivery event carries its courier and fee, and the stats subscription replays them into these totals. Margin is what guests paid for delivery minus what the courier charged.</p><p>Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try.</p></details><div class=\"scroll\"><table class=\"couriers\"><thead><tr><th>Courier</th><th>Busy now</th><th>Delivered</th><th>Average fee</th><th>Paid to courier</th><th>Margin</th><th>Refusals</th></tr></thead> <tbody>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "</p><details class=\"help soft\" data-preserve-attr=\"open\"><summary>How this works</summary><p>Each delivery event carries its courier and fee, and the stats subscription replays them into these totals. Margin is what guests paid for delivery minus what the courier charged.</p><p>Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try. The courier publishes a message, and the store receives it as a Laravel event that a listener counts.</p></details><div class=\"scroll\"><table class=\"couriers\"><thead><tr><th>Courier</th><th>Busy now</th><th>Delivered</th><th>Average fee</th><th>Paid to courier</th><th>Margin</th><th>Refusals</th></tr></thead> <tbody>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

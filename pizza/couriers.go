@@ -120,13 +120,11 @@ func (c Courier) price(busy, house int) int64 {
 
 func (c Courier) driver(slot int) string { return fmt.Sprintf("couriers.%s.driver.%d", c.Slug, slot) }
 
-func (c Courier) turnedDownKey() string { return "turned-down." + c.Slug }
-
-// turnDown counts an order the courier refused. A failed count must not
-// turn the refusal into an error reply.
+// turnDown tells the store that the courier refused an order. A failed
+// publish must not turn the refusal into an error reply.
 func (c Courier) turnDown(ctx context.Context) {
-	if _, err := cache.IncrementOrAdd(ctx, c.turnedDownKey(), 1, 24*time.Hour); err != nil {
-		slog.WarnContext(ctx, "a courier refusal was not counted", "courier", c.Slug, "error", err)
+	if err := laravelnats.Publish(ctx, SubjectRefused, CourierRefused{Courier: c.Slug}); err != nil {
+		slog.WarnContext(ctx, "a courier refusal was not published", "courier", c.Slug, "error", err)
 	}
 }
 

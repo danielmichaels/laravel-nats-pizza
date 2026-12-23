@@ -53,6 +53,10 @@ func isBooking(subject string) bool {
 	return strings.HasPrefix(subject, "pizza.couriers.") && strings.HasSuffix(subject, ".book")
 }
 
+func isRefusal(subject string) bool {
+	return strings.HasPrefix(subject, "pizza.couriers.") && strings.HasSuffix(subject, ".refused")
+}
+
 type kvLookup struct {
 	key string
 	at  time.Time

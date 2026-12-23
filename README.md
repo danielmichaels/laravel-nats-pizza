@@ -23,6 +23,7 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Order limits per guest and per IP address | Rate limits on JetStream KV |
 | Lunch and dinner rushes, and the nightly reset | Scheduler with a single runner, a task gated by `When`, and a cache key with a TTL (`pizza.rush`) |
 | DoorTrash, Youber Eats and Postmeh quote, and the kitchen books the cheapest | `RequestMany` to one queue group per courier (`pizza.couriers.quote`), typed booking subjects, service error codes, and `nats:listen --service` |
+| Courier refusals, on the Stats page | `Event` turns a NATS message (`pizza.couriers.<courier>.refused`) into a Laravel event for a listener |
 | Who is online, on the Stats page | A KV bucket with a TTL, and a watcher |
 | The audit log | Queue group subscription with set concurrency |
 

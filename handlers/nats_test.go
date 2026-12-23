@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"testing"
 
@@ -60,4 +61,22 @@ func TestKitchenBooksTheNextCourierWhenTheCheapestFillsUp(t *testing.T) {
 	}
 	nats.AssertPublished[pizza.CourierRequest]("pizza.couriers.doortrash.42.book")
 	nats.AssertNotPublished[any]("pizza.couriers.postmeh.42.book")
+}
+
+func TestStoreCountsACouriersRefusalOnce(t *testing.T) {
+	store := orderClient(t)
+	nats := natstest.New(t, store)
+	nats.Listen()
+
+	fleet := pizza.Couriers[0].Fleet
+	for order := range fleet + 1 {
+		_, err := laravelnats.Request[pizza.Booking](store.Context(), fmt.Sprintf("pizza.couriers.doortrash.%d.book", order+1), pizza.CourierRequest{})
+		if refused := err != nil; refused != (order == fleet) {
+			t.Fatalf("booking %d of a fleet of %d: %v", order+1, fleet, err)
+		}
+	}
+	nats.AssertHandled("pizza.couriers.doortrash.refused")
+	if _, turned, err := pizza.CourierStats(store.Context()); err != nil || turned["doortrash"] != 1 || turned["youber"] != 0 {
+		t.Errorf("refusals = %v, %v, want one for doortrash", turned, err)
+	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 func TestCourierBooksAtMostItsFleetAndOnceAnOrder(t *testing.T) {
-	ctx := laraveltest.New(t, laravel.Options{}, laraveltest.Env(map[string]string{
+	ctx := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{laravelnats.Install()}}, laraveltest.Env(map[string]string{
 		"CACHE_STORE": "memory", "SESSION_DRIVER": "memory", "FEATURE_STORE": "memory",
 		"QUEUE_CONNECTION": "sync", "DATABASE_URL": "",
 	})).Context()

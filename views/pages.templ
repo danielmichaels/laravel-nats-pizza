@@ -274,7 +274,7 @@ templ courierTable(rows []CourierRow) {
 	<details class="help soft" data-preserve-attr="open">
 		<summary>How this works</summary>
 		<p>Each delivery event carries its courier and fee, and the stats subscription replays them into these totals. Margin is what guests paid for delivery minus what the courier charged.</p>
-		<p>Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try.</p>
+		<p>Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try. The courier publishes a message, and the store receives it as a Laravel event that a listener counts.</p>
 	</details>
 	<div class="scroll">
 		<table class="couriers">
