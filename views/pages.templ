@@ -270,10 +270,12 @@ templ courierTable(rows []CourierRow) {
 		{{ paid, charged = paid+c.Totals.CourierCents, charged+c.Totals.GuestCents }}
 	}
 	<h2>Couriers</h2>
-	<p class="soft">
-		Each delivery event carries its courier and fee, and the stats subscription replays them into these totals. Margin is what guests paid for delivery minus what the courier charged. Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try.
-		{ fmt.Sprintf("Guests paid %s for delivery on these orders, and couriers charged %s.", money(charged), money(paid)) }
-	</p>
+	<p class="soft">{ fmt.Sprintf("Guests paid %s for delivery on these orders, and couriers charged %s.", money(charged), money(paid)) }</p>
+	<details class="help soft" data-preserve-attr="open">
+		<summary>How this works</summary>
+		<p>Each delivery event carries its courier and fee, and the stats subscription replays them into these totals. Margin is what guests paid for delivery minus what the courier charged.</p>
+		<p>Refusals count each quote or booking a full courier turned down, so an order that waits counts again on each try.</p>
+	</details>
 	<div class="scroll">
 		<table class="couriers">
 			<thead><tr><th>Courier</th><th>Busy now</th><th>Delivered</th><th>Average fee</th><th>Paid to courier</th><th>Margin</th><th>Refusals</th></tr></thead>
@@ -309,7 +311,12 @@ templ courierTable(rows []CourierRow) {
 templ Services(instances []pizza.ServiceInstance) {
 	<div id="services">
 		<h2>Services</h2>
-		<p class="soft">Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services. A courier's errors include the orders it turned away.</p>
+		<p class="soft">The services answering requests on NATS now. A full courier's refusal counts as an error.</p>
+		<details class="help soft" data-preserve-attr="open">
+			<summary>How this works</summary>
+			<p>Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services.</p>
+			<p>A queue group hands each request to one of its members. Each courier quotes in its own group, so one request gets a price from all three. Pricing and bookings share the default group, <code>q</code>, so copies of a service split the work.</p>
+		</details>
 		if instances == nil {
 			<p class="soft">Asking which services are running…</p>
 		} else if len(instances) == 0 {
@@ -325,7 +332,12 @@ templ Services(instances []pizza.ServiceInstance) {
 									<td>{ s.Name }</td>
 									<td>{ s.Version }</td>
 									<td class="mono" title={ s.ID }>{ s.ID[max(0, len(s.ID)-6):] }</td>
-									<td class="mono">{ e.Subject }</td>
+									<td>
+										<span class="mono">{ e.Subject }</span>
+										if e.LastError != "" {
+											<span class="last-error">Last error: { e.LastErrorDescription() }</span>
+										}
+									</td>
 									<td class="mono">{ e.QueueGroup }</td>
 									<td>{ strconv.FormatInt(e.Requests, 10) }</td>
 									<td>{ strconv.FormatInt(e.Errors, 10) }</td>

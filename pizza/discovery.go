@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	laravelnats "github.com/danielmichaels/laravel-nats"
@@ -32,9 +33,18 @@ type ServiceEndpoint struct {
 	QueueGroup string `json:"queue_group"`
 	Requests   int64  `json:"num_requests"`
 	Errors     int64  `json:"num_errors"`
+	// LastError is "code:description" in the NATS micro protocol.
+	LastError string `json:"last_error"`
 	// AverageNanos is a number, because encoding/json/v2 has no default
 	// format for a time.Duration.
 	AverageNanos int64 `json:"average_processing_time"`
+}
+
+func (e ServiceEndpoint) LastErrorDescription() string {
+	if _, description, _ := strings.Cut(e.LastError, ":"); description != "" {
+		return description
+	}
+	return e.LastError
 }
 
 func (e ServiceEndpoint) Average() time.Duration { return time.Duration(e.AverageNanos) }
