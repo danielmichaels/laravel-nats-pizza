@@ -31,32 +31,26 @@ import (
 // Public is the public directory that main embeds in the binary.
 var Public fs.FS
 
-// maxBytes caps a stream, so strangers can't fill the disk.
-func maxBytes(n int64) func(*jetstream.StreamConfig) {
-	return func(c *jetstream.StreamConfig) { c.MaxBytes = n }
-}
-
-func evictOld(n int64) func(*jetstream.StreamConfig) {
-	return func(c *jetstream.StreamConfig) {
-		c.MaxBytes = n
-		c.Discard = jetstream.DiscardOld
-	}
-}
-
 func Options() laravel.Options {
 	var trustedProxy string
 	return laravel.Options{
 		Packages: []laravel.Package{laravelnats.Install(func(cfg *laravelnats.Config) {
 			cfg.Services = pizza.Services
-			cfg.EventsSubjects = pizza.EventsSubjects
-			cfg.EventsMaxAge = 24 * time.Hour
-			cfg.ConfigureEvents = maxBytes(32 << 20)
-			cfg.ConfigureCache = evictOld(16 << 20)
-			cfg.ConfigureLocks = maxBytes(4 << 20)
-			cfg.ConfigureSessions = evictOld(32 << 20)
-			cfg.ConfigureFeatures = evictOld(8 << 20)
-			cfg.Driver.BlockFor = time.Second
-			cfg.Driver.ConfigureStream = maxBytes(64 << 20)
+			cfg.QueueBlockFor = time.Second
+
+			cfg.EventsStream.Subjects = pizza.EventsSubjects
+			cfg.EventsStream.MaxAge = 24 * time.Hour
+
+			// Limits stop strangers from filling the disk.
+			cfg.EventsStream.MaxBytes = 32 << 20
+			cfg.QueueStream.MaxBytes = 64 << 20
+			cfg.LocksStream.MaxBytes = 4 << 20
+			cfg.CacheStream.MaxBytes = 16 << 20
+			cfg.CacheStream.Discard = jetstream.DiscardOld
+			cfg.SessionsStream.MaxBytes = 32 << 20
+			cfg.SessionsStream.Discard = jetstream.DiscardOld
+			cfg.FeaturesStream.MaxBytes = 8 << 20
+			cfg.FeaturesStream.Discard = jetstream.DiscardOld
 		})},
 		Routes: laravel.Routes{
 			Web:    routes.Web,
