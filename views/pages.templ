@@ -309,8 +309,12 @@ templ courierTable(rows []CourierRow) {
 templ Services(instances []pizza.ServiceInstance) {
 	<div id="services">
 		<h2>Services</h2>
-		<p class="soft">Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services. A full courier refuses the order, and NATS counts each refusal as an error.</p>
-		<p class="soft">A queue group hands each request to one of its members. Each courier quotes in its own group, so one request gets a price from all three. Pricing and bookings share the default group, <code>q</code>, so copies of a service split the work.</p>
+		<p class="soft">The services answering requests on NATS now. A full courier's refusal counts as an error.</p>
+		<details class="help soft" data-preserve-attr="open">
+			<summary>How this works</summary>
+			<p>Each process that answers requests advertises itself on NATS. This page asks <code>{ pizza.SubjectServiceStats }</code>, and every running service replies. <code>nats micro ls</code> finds the same services.</p>
+			<p>A queue group hands each request to one of its members. Each courier quotes in its own group, so one request gets a price from all three. Pricing and bookings share the default group, <code>q</code>, so copies of a service split the work.</p>
+		</details>
 		if instances == nil {
 			<p class="soft">Asking which services are running…</p>
 		} else if len(instances) == 0 {

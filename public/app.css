@@ -220,7 +220,9 @@ th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--li
 tbody tr:last-child td { border-bottom: 0; }
 .scroll { overflow-x: auto; }
 .couriers :is(th, td), .services :is(th, td) { white-space: nowrap; }
-#services p + p { margin-top: 8px; }
+.help { margin-bottom: 8px; }
+.help summary { width: fit-content; padding: 6px 0; cursor: pointer; }
+.help p + p { margin-top: 8px; }
 .services { overflow: clip; }
 .services :is(th, td):first-child { position: sticky; left: 0; border-right: 1px solid var(--line); }
 .services td:first-child { background: var(--card); }
