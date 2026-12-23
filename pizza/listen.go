@@ -26,6 +26,7 @@ var Subscriptions = []laravelnats.Subscription{
 	laravelnats.Subscribe(SubjectDelivered, countDelivery).Durable("stats"),
 	laravelnats.Subscribe(SubjectPlaced, ring).Durable("till"),
 	laravelnats.Subscribe(SubjectChanged, audit).Queue("audit").Concurrency(4),
+	laravelnats.Event[CourierRefused](SubjectRefused).Queue("refusals"),
 }
 
 // PricingService answers quotes. Its version advertises it to NATS service
@@ -126,6 +127,15 @@ func countDelivery(ctx context.Context, e OrderDelivered) error {
 	})
 }
 
+// CountRefusal is a Laravel listener. The store's Event subscription
+// dispatches each refusal that arrives from NATS to it.
+func CountRefusal(ctx context.Context, e CourierRefused) error {
+	_, err := cache.IncrementOrAdd(ctx, turnedDownKey(e.Courier), 1, 24*time.Hour)
+	return err
+}
+
+func turnedDownKey(courier string) string { return "turned-down." + courier }
+
 // CourierStats are each courier's totals from the delivery events, and how
 // many orders each turned away since the store opened.
 func CourierStats(ctx context.Context) (map[string]CourierTotals, map[string]int64, error) {
@@ -135,7 +145,7 @@ func CourierStats(ctx context.Context) (map[string]CourierTotals, map[string]int
 	}
 	keys := make([]string, len(Couriers))
 	for i, c := range Couriers {
-		keys[i] = c.turnedDownKey()
+		keys[i] = turnedDownKey(c.Slug)
 	}
 	counts, err := cache.Many[int64](ctx, keys...)
 	if err != nil {
@@ -143,7 +153,7 @@ func CourierStats(ctx context.Context) (map[string]CourierTotals, map[string]int
 	}
 	turned := make(map[string]int64, len(Couriers))
 	for _, c := range Couriers {
-		turned[c.Slug] = counts[c.turnedDownKey()]
+		turned[c.Slug] = counts[turnedDownKey(c.Slug)]
 	}
 	return v.Totals.Couriers, turned, nil
 }

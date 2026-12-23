@@ -19,6 +19,7 @@ func TestNotesNameTheFeatureBehindAMessage(t *testing.T) {
 		{"$KV.LARAVEL_LOCKS.pizza.=schedule.abc.overlap", "TOKEN", "overlapping"},
 		{"$JS.API.STREAM.MSG.GET.KV_LARAVEL_CACHE", `{"last_by_subj":"$KV.LARAVEL_CACHE.pizza.till.totals"}`, "takings"},
 		{"$JS.API.STREAM.MSG.GET.KV_LARAVEL_CACHE", `{"last_by_subj":"$KV.LARAVEL_CACHE.pizza.=laravel.queue-restart"}`, "restart"},
+		{"pizza.couriers.doortrash.refused", `{"courier":"doortrash"}`, "Laravel event"},
 		{"$KV.PIZZA_PRESENCE.abc", "{}", "pages are open"},
 	} {
 		if got := noteOf(c.subject, c.payload); !strings.Contains(got, c.want) {

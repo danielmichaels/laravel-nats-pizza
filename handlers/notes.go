@@ -119,6 +119,9 @@ func noteOf(subject, payload string) string {
 	if isBooking(subject) {
 		return "The kitchen books the cheapest courier. Request and reply on a typed subject."
 	}
+	if isRefusal(subject) {
+		return "A full courier turned an order away. The store receives it as a Laravel event, and a listener counts it."
+	}
 	if strings.HasPrefix(subject, "laravel.queues.") {
 		if strings.HasPrefix(subject, "laravel.queues.delayed.") {
 			return "Wakes an order's workflow later. Delayed job."

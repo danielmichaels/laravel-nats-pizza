@@ -11,6 +11,7 @@ const (
 	SubjectChanged   = "pizza.orders.changed"
 	SubjectLocation  = "pizza.drivers.location"
 	SubjectQuote     = "pizza.pricing.quote"
+	SubjectRefused   = "pizza.couriers.{courier}.refused"
 )
 
 // EventsSubjects are the subjects that the events stream stores.
@@ -54,6 +55,13 @@ type OrderChanged struct {
 }
 
 func (OrderChanged) PublishOn() string { return SubjectChanged }
+
+// CourierRefused says that a full courier turned an order away. The couriers
+// play other companies, so they publish it as a message, and only the store
+// dispatches it as a Laravel event. Its nats tag fills SubjectRefused.
+type CourierRefused struct {
+	Courier string `json:"courier" nats:"courier"`
+}
 
 // Location is where a driver is, published each second of the drive.
 type Location struct {

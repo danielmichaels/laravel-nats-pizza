@@ -25,6 +25,7 @@ func orderClient(t *testing.T) *laraveltest.Client {
 			"FEATURE_STORE":    "memory",
 			"QUEUE_CONNECTION": "sync",
 			"SESSION_DRIVER":   "memory",
+			"NATS_OUTBOX":      "true",
 		}),
 		laraveltest.RefreshDatabase,
 	)

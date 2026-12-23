@@ -8,8 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+
+	laravelnats "github.com/danielmichaels/laravel-nats"
 )
 
 // Every open page keeps a key in the presence bucket while its stream is
@@ -38,13 +39,13 @@ var (
 )
 
 // PresenceBucket is the presence bucket, created in memory on first use.
-func PresenceBucket(ctx context.Context, nc *nats.Conn) (jetstream.KeyValue, error) {
+func PresenceBucket(ctx context.Context) (jetstream.KeyValue, error) {
 	presenceMu.Lock()
 	defer presenceMu.Unlock()
 	if presenceKV != nil {
 		return presenceKV, nil
 	}
-	js, err := jetstream.New(nc)
+	js, err := laravelnats.JetStream(ctx)
 	if err != nil {
 		return nil, err
 	}

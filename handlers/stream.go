@@ -77,7 +77,7 @@ func Stream(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	presence, err := pizza.PresenceBucket(r, nc)
+	presence, err := pizza.PresenceBucket(r)
 	if err != nil {
 		return web.Fail(err)
 	}
