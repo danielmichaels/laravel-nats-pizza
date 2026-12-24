@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"go.laravel.com/workflow"
 
 	laravelnats "github.com/danielmichaels/laravel-nats"
@@ -117,6 +118,7 @@ func place(ctx context.Context, g *Guest, p Pizza, formID *string) (models.Order
 	}
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		// Laravel starts SQLite transactions with BEGIN IMMEDIATE, serialising admissions.
+		// On Postgres or MySQL, two orders could both see the last place, so take a lock.
 		open, err := Open(ctx)
 		if err != nil {
 			return err
@@ -131,10 +133,6 @@ func place(ctx context.Context, g *Guest, p Pizza, formID *string) (models.Order
 			return ErrFull
 		}
 		if err := model.Create(ctx, &order); err != nil {
-			// A worker may have committed this form before losing its acknowledgement.
-			if formID != nil && db.IsUniqueViolation(err) {
-				return nil
-			}
 			return err
 		}
 		if err := event.Dispatch(ctx, OrderPlaced{OrderID: order.ID, Pizza: p.Name, Guest: g.Name, Quote: quote}); err != nil {
@@ -149,6 +147,10 @@ func place(ctx context.Context, g *Guest, p Pizza, formID *string) (models.Order
 		}
 		return model.Update(ctx, &order, db.Values{"run_id": string(id)})
 	})
+	if formID != nil && db.IsUniqueViolation(err) {
+		// An earlier attempt saved this form's order and its messages.
+		return order, nil
+	}
 	return order, err
 }
 
@@ -167,7 +169,9 @@ func quoteFor(ctx context.Context, p Pizza, house int) (Quote, error) {
 
 // PlaceOrder places a guest's order from the queue. The order form
 // dispatches it with the form's deduplication ID, so the queue's stream
-// drops a second click on the same form.
+// drops a second click on the same form. The job can run again after it
+// saved the order, such as when its worker stops, so the form ID is also
+// the order's unique reference in the database.
 type PlaceOrder struct {
 	FormID    string `json:"form_id"`
 	GuestID   string `json:"guest_id"`
@@ -176,6 +180,11 @@ type PlaceOrder struct {
 }
 
 func (PlaceOrder) JobName() string { return "pizza.place-order" }
+
+// By default a job gets one try, so an order would be lost when its worker stops.
+func (PlaceOrder) JobOptions() queue.Options {
+	return queue.Options{Tries: 3, Backoff: []time.Duration{time.Second, 5 * time.Second}}
+}
 
 func (j PlaceOrder) Handle(ctx context.Context) error {
 	g := &Guest{ID: j.GuestID, Name: j.GuestName}
