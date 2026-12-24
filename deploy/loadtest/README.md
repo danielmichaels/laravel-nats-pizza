@@ -1,6 +1,6 @@
 # Store load test
 
-`run.sh` builds the store, starts its four processes in a new directory
+`run.sh` builds the store, starts its five processes in a new directory
 under a limit of half a CPU and 256 MB in total, with their own HTTP and
 embedded NATS ports, and runs the load test from outside that limit. Every
 run starts with an empty store. It needs `sudo` and `systemd-run`.

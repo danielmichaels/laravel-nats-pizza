@@ -193,7 +193,7 @@ templ RunLive(o models.Order, run workflow.RunInfo, found bool) {
 			<p class="soft">The workflow run is starting.</p>
 		} else {
 			@RunStatus(run)
-			<p>Each sleep or wait schedules <code>laravel.workflow.advance</code> on the NATS queue. A JetStream KV lock lets one person claim a wait. If nobody claims the kitchen or the drive in time, a bot takes over.</p>
+			<p>A <code>laravel.workflow.advance</code> job on the NATS queue moves the run on after each sleep and each claim. A JetStream KV lock lets one person claim a wait. If nobody claims the kitchen or the drive in time, a bot does.</p>
 			<table class="steps-table">
 				<thead><tr><th>Kind</th><th>Name</th><th>Status</th><th>Took</th></tr></thead>
 				<tbody id="run-steps">

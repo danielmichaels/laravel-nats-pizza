@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nats-io/nats.go/jetstream"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
@@ -22,6 +21,7 @@ import (
 	laravelnats "github.com/danielmichaels/laravel-nats"
 
 	"github.com/danielmichaels/laravel-nats-pizza/database/migrations"
+	"github.com/danielmichaels/laravel-nats-pizza/demo"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/redact"
 	"github.com/danielmichaels/laravel-nats-pizza/routes"
@@ -40,17 +40,9 @@ func Options() laravel.Options {
 
 			cfg.EventsStream.Subjects = pizza.EventsSubjects
 			cfg.EventsStream.MaxAge = 24 * time.Hour
-
-			// Limits stop strangers from filling the disk.
 			cfg.EventsStream.MaxBytes = 32 << 20
-			cfg.QueueStream.MaxBytes = 64 << 20
-			cfg.LocksStream.MaxBytes = 4 << 20
-			cfg.CacheStream.MaxBytes = 16 << 20
-			cfg.CacheStream.Discard = jetstream.DiscardOld
-			cfg.SessionsStream.MaxBytes = 32 << 20
-			cfg.SessionsStream.Discard = jetstream.DiscardOld
-			cfg.FeaturesStream.MaxBytes = 8 << 20
-			cfg.FeaturesStream.Discard = jetstream.DiscardOld
+
+			demo.Configure(cfg)
 		})},
 		Routes: laravel.Routes{
 			Web:    routes.Web,
@@ -81,15 +73,9 @@ func Options() laravel.Options {
 		Listeners:  []laravel.Listener{laravel.Listen(pizza.CountRefusal)},
 		Schedule: func(ctx context.Context, s *schedule.Schedule) {
 			s.Call("driver locations", pizza.PublishLocations).EverySecond().OnOneRunner()
-			s.Call("quiet store", pizza.QuietOrder).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()
-			s.Call("start a rush", pizza.StartRush).EveryMinute().OnOneRunner()
-			s.Call("rush orders", pizza.RushOrder).EverySecond().OnOneRunner().WithoutOverlapping().When(pizza.InRush)
 			s.Command("workflow:recover").EveryFiveMinutes()
-			s.Call("nightly reset", func(ctx context.Context) error {
-				slog.InfoContext(ctx, "closing the store for the nightly reset")
-				os.Exit(0)
-				return nil
-			}).DailyAt("06:00")
+
+			demo.Schedule(s)
 		},
 	}
 }

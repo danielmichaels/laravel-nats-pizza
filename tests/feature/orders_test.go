@@ -1,4 +1,4 @@
-package handlers_test
+package feature_test
 
 import (
 	"net/url"
@@ -8,32 +8,16 @@ import (
 
 	"go.laravel.com/cache"
 	"go.laravel.com/db"
-	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"github.com/danielmichaels/laravel-nats-pizza/bootstrap"
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+	"github.com/danielmichaels/laravel-nats-pizza/tests"
 )
 
-func orderClient(t *testing.T) *laraveltest.Client {
-	t.Helper()
-	return laraveltest.New(t, bootstrap.Options(),
-		laraveltest.Env(map[string]string{
-			"DATABASE_URL":     "sqlite:database.sqlite",
-			"CACHE_STORE":      "memory",
-			"FEATURE_STORE":    "memory",
-			"QUEUE_CONNECTION": "sync",
-			"SESSION_DRIVER":   "memory",
-			"NATS_OUTBOX":      "true",
-		}),
-		laraveltest.RefreshDatabase,
-	)
-}
-
 func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
-	guest := orderClient(t)
-	guest.From("/").Post("/order", url.Values{"pizza": {"margherita"}, "nonce": {"0123456789abcdef"}}).
+	guest := tests.New(t)
+	guest.From("/").Post("/orders", url.Values{"pizza": {"margherita"}, "nonce": {"0123456789abcdef"}}).
 		AssertRedirect("/").
 		AssertSee("Your Margherita is on its way to the counter.")
 
@@ -50,8 +34,8 @@ func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
 	guest.Get("/orders/" + strconv.FormatInt(order.ID+1, 10)).AssertNotFound()
 
 	cook := guest.NewBrowser()
-	cook.From("/").Post("/kitchen/"+id, nil).AssertSee("Ticket #" + id + " is yours.")
-	guest.NewBrowser().From("/").Post("/kitchen/"+id, nil).AssertSee("Someone else took ticket #" + id + ".")
+	cook.From("/").Post("/orders/"+id+"/kitchen-claim", nil).AssertSee("Ticket #" + id + " is yours.")
+	guest.NewBrowser().From("/").Post("/orders/"+id+"/kitchen-claim", nil).AssertSee("Someone else took ticket #" + id + ".")
 
 	guest.Refresh(&order)
 	if order.Status != models.Baking || order.CookName == "" {
@@ -63,10 +47,10 @@ func TestAGuestOrdersAndOneCookClaimsTheTicket(t *testing.T) {
 }
 
 func TestOrderFormAndWorkerRetriesCreateOneOrder(t *testing.T) {
-	guest := orderClient(t)
+	guest := tests.New(t)
 	submit := func(nonce, want string) {
 		t.Helper()
-		guest.From("/").Post("/order", url.Values{"pizza": {"margherita"}, "nonce": {nonce}}).AssertSee(want)
+		guest.From("/").Post("/orders", url.Values{"pizza": {"margherita"}, "nonce": {nonce}}).AssertSee(want)
 	}
 	submit("not-hex-at-all!!", "The page expired")
 	guest.AssertDatabaseCount("orders", 0)
@@ -88,7 +72,7 @@ func TestOrderFormAndWorkerRetriesCreateOneOrder(t *testing.T) {
 }
 
 func TestReceiptKeepsTheOriginalAmountsForItsOwner(t *testing.T) {
-	guest := orderClient(t)
+	guest := tests.New(t)
 	ctx := guest.Context()
 	o := models.Order{GuestID: "owner-private", GuestName: "Saucy Chef", PizzaName: "Pepperoni", PizzaCents: 1350, SurchargeCents: 135, DeliveryCents: 290, Cents: 1775}
 	if err := model.Create(ctx, &o); err != nil {
@@ -115,8 +99,16 @@ func TestReceiptKeepsTheOriginalAmountsForItsOwner(t *testing.T) {
 	guest.NewBrowser().Get(path).AssertNotFound()
 }
 
+func TestARepeatedOrderJobSavesOneOrder(t *testing.T) {
+	guest := tests.New(t)
+	job := pizza.PlaceOrder{FormID: "same", GuestID: "one", GuestName: "First", Pizza: "margherita"}
+	guest.Attempt(job).AssertSucceeded()
+	guest.Attempt(job).AssertSucceeded()
+	guest.AssertDatabaseCount("orders", 1)
+}
+
 func TestLastSlotAndQueuedRejection(t *testing.T) {
-	guest := orderClient(t)
+	guest := tests.New(t)
 	ctx := guest.Context()
 	for range pizza.MaxOpen - 1 {
 		if err := model.Create(ctx, &models.Order{Status: models.Waiting}); err != nil {

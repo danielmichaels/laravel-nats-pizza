@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the store's four processes in a fresh directory, limited to a share
+# Runs the store's five processes in a fresh directory, limited to a share
 # of one CPU and 256 MB in total, and runs the load test against them from
 # outside the limit. Arguments go to the load test.
 #

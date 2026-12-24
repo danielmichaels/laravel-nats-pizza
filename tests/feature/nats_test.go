@@ -1,4 +1,4 @@
-package handlers_test
+package feature_test
 
 import (
 	"context"
@@ -14,14 +14,15 @@ import (
 
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
+	"github.com/danielmichaels/laravel-nats-pizza/tests"
 )
 
 func TestAnOrderIsPricedByACourierAndPrintsItsReceipt(t *testing.T) {
-	guest := orderClient(t)
+	guest := tests.New(t)
 	nats := natstest.New(t, guest)
 	nats.Listen()
 
-	guest.From("/").Post("/order", url.Values{"pizza": {"margherita"}, "nonce": {"0123456789abcdef"}}).AssertRedirect("/")
+	guest.From("/").Post("/orders", url.Values{"pizza": {"margherita"}, "nonce": {"0123456789abcdef"}}).AssertRedirect("/")
 
 	order, err := model.Query[models.Order]().First(guest.Context())
 	if err != nil {
@@ -39,7 +40,7 @@ func TestAnOrderIsPricedByACourierAndPrintsItsReceipt(t *testing.T) {
 }
 
 func TestKitchenBooksTheNextCourierWhenTheCheapestFillsUp(t *testing.T) {
-	kitchen := orderClient(t)
+	kitchen := tests.New(t)
 	nats := natstest.New(t, kitchen)
 	for slug, cents := range map[string]int64{"doortrash": 300, "youber": 400, "postmeh": 500} {
 		nats.Serve(
@@ -64,7 +65,7 @@ func TestKitchenBooksTheNextCourierWhenTheCheapestFillsUp(t *testing.T) {
 }
 
 func TestStoreCountsACouriersRefusalOnce(t *testing.T) {
-	store := orderClient(t)
+	store := tests.New(t)
 	nats := natstest.New(t, store)
 	nats.Listen()
 

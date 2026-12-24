@@ -1,8 +1,7 @@
-package handlers
+package live
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -36,43 +35,19 @@ type openStream struct {
 	stop  chan struct{}
 }
 
-// Leave stops the guest's stream with the connection ID. Pages send it
-// when they close or navigate away.
-func Leave(r *web.Request) *web.Response {
-	form, err := r.Bind[struct {
-		Conn string `json:"conn"`
-	}]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	conn := form.Conn
-	if s, ok := streams.Load(conn); ok && s.(openStream).guest == pizza.GuestOf(r).ID {
+// Stop ends the guest's stream with the connection ID.
+func Stop(g *pizza.Guest, conn string) {
+	if s, ok := streams.Load(conn); ok && s.(openStream).guest == g.ID {
 		if _, ok := streams.LoadAndDelete(conn); ok {
 			close(s.(openStream).stop)
 		}
 	}
-	return web.NoContent()
 }
 
-type streamQuery struct {
-	Page  string `json:"page"`
-	Order int64  `json:"order"`
-}
-
-// Stream keeps the personalised parts of each page separate from the shared feed.
-func Stream(r *web.Request) *web.Response {
-	q, err := r.Query[streamQuery]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	page, orderID := q.Page, q.Order
-	switch {
-	case page == "store", page == "stats":
-		orderID = 0
-	case page == "run" && orderID > 0:
-	default:
-		return web.Abort(http.StatusBadRequest)
-	}
+// Stream sends the page's live parts and the NATS wire until the page closes.
+// It keeps the personalised parts separate from the shared feed. The order ID
+// is for the "run" page.
+func Stream(r *web.Request, page string, orderID int64) *web.Response {
 	nc, err := laravelnats.Connection(r)
 	if err != nil {
 		return web.Fail(err)
@@ -278,7 +253,7 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		if err != nil {
 			return err
 		}
-		run, found, err := runOf(r, order)
+		run, found, err := pizza.FindRun(r, order)
 		if err != nil {
 			return err
 		}

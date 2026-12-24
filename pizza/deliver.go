@@ -18,15 +18,14 @@ import (
 )
 
 const (
-	BotAfter   = 30 * time.Second
 	BakeFor    = 20 * time.Second
 	DriveFor   = 12 * time.Second
 	RateWithin = 60 * time.Second
 )
 
-// Deliver takes an order from the kitchen to the door. Each sleep and wait
-// is a delayed job on the NATS queue. When nobody claims a wait in time, a
-// bot does the job.
+// Deliver takes an order from the kitchen to the door. A sleep is a delayed
+// job on the NATS queue, and a wait holds no worker. The run stops at
+// WaitFor until Claim resumes it with the cook's or the driver's name.
 type Deliver struct {
 	OrderID int64 `json:"order_id"`
 }
@@ -34,7 +33,7 @@ type Deliver struct {
 func (Deliver) WorkflowName() string { return "orders.deliver" }
 
 func (d Deliver) Handle(run *workflow.Run) error {
-	cook, err := waitOrBot(run, KitchenToken(d.OrderID), "send a bot cook", "bot")
+	cook, err := run.WaitFor(KitchenToken(d.OrderID))
 	if err != nil {
 		return err
 	}
@@ -54,11 +53,7 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err := run.Do("hand it to the courier", d.set(models.Ready, db.Values{"courier": booking.Courier, "courier_cents": booking.Cents})); err != nil {
 		return err
 	}
-	bot := CourierName(booking.Courier) + " bot"
-	if booking.Courier == OwnVan {
-		bot = "van bot"
-	}
-	driver, err := waitOrBot(run, DriverToken(d.OrderID), "send a bot driver", bot)
+	driver, err := run.WaitFor(DriverToken(d.OrderID))
 	if err != nil {
 		return err
 	}
@@ -81,16 +76,6 @@ func (d Deliver) Handle(run *workflow.Run) error {
 			return err
 		}
 		return event.Dispatch(ctx, OrderChanged{OrderID: d.OrderID, Status: models.Delivered})
-	})
-}
-
-func waitOrBot(run *workflow.Run, token workflow.Token[string], bot, label string) (string, error) {
-	who, ok, err := run.WaitWithin(token, BotAfter)
-	if err != nil || ok {
-		return who, err
-	}
-	return run.Step(bot, func(ctx context.Context) (string, error) {
-		return Name() + " (" + label + ")", nil
 	})
 }
 
@@ -169,4 +154,12 @@ func (d Deliver) handOver(driver, courier string) func(ctx context.Context) erro
 			})
 		})
 	}
+}
+
+// FindRun is the order's workflow run.
+func FindRun(ctx context.Context, o models.Order) (workflow.RunInfo, bool, error) {
+	if o.RunID == "" {
+		return workflow.RunInfo{}, false, nil
+	}
+	return workflow.Find(ctx, workflow.RunID(o.RunID))
 }
