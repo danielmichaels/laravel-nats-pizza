@@ -13,6 +13,7 @@ func TestString(t *testing.T) {
 		{`{"job":"pizza.place-order","data":{"guest_id":"8ecf655a764ce649","pizza":"margherita"}}`, []string{"8ecf655a764ce649"}},
 		{`$KV.LARAVEL_SESSIONS.S5KX0NY2sE1Hy2xNwXcTyo2oLX5Z3obelJ4zBg19`, []string{"S5KX0NY2sE1Hy2xNwXcTyo2oLX5Z3obelJ4zBg19"}},
 		{`$KV.LARAVEL_CACHE.pizza.rate_limit=3Acc89a6cbbc95e736bd7c0a41236e6a2c`, []string{"cc89a6cbbc95e736bd7c0a41236e6a2c"}},
+		{`{"courier":"youber","slot":1,"owner":"K3JQ7ZT2M5XW4RBN6YHD2PCVLA"}`, []string{"K3JQ7ZT2M5XW4RBN6YHD2PCVLA"}},
 		{`$KV.LARAVEL_FEATURES.pineapple.Guest.2c53d2f91b7f5319`, []string{"2c53d2f91b7f5319"}},
 		{`order-ip:203.0.113.7`, []string{"203.0.113.7"}},
 		{`host x.203.0.113.7 and fdaa:0:1:a7b:1::2`, []string{"203.0.113.7", "fdaa:0:1:a7b:1::2"}},
