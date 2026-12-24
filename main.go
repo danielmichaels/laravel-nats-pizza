@@ -16,7 +16,7 @@ import (
 //go:embed all:public
 var public embed.FS
 
-//go:embed handlers/pages.go pizza/orders.go pizza/listen.go pizza/messages.go pizza/deliver.go pizza/couriers.go
+//go:embed handlers/orders/orders.go pizza/couriers.go pizza/deliver.go pizza/listen.go pizza/messages.go pizza/orders.go demo/couriers.go
 var source embed.FS
 
 func main() {

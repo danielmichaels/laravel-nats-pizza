@@ -23,6 +23,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/web"
 
+	"github.com/danielmichaels/laravel-nats-pizza/demo"
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 )
@@ -100,11 +101,15 @@ func CSRFField(ctx context.Context) templ.Component {
 	return templ.Raw(`<input type="hidden" name="_token" value="` + template.HTMLEscapeString(r.Session().Token()) + `" autocomplete="off">`)
 }
 
-// status is the flashed "status" message, set with .With("status", ...).
-func status(ctx context.Context) string {
+// notice is what the last form reported: its first validation error, or the
+// flashed "status" message.
+func notice(ctx context.Context) string {
 	r := request(ctx)
 	if !r.HasSession() {
 		return ""
+	}
+	for _, messages := range r.Session().Errors("").All() {
+		return messages[0]
 	}
 	s, _ := r.Session().Get("status").(string)
 	return s
@@ -338,8 +343,8 @@ func points(route [][2]float64) string {
 }
 
 var limits = map[string]time.Duration{
-	models.Waiting: pizza.BotAfter, models.Baking: pizza.BakeFor,
-	models.Ready: pizza.BotAfter, models.Delivering: pizza.DriveFor,
+	models.Waiting: demo.BotAfter, models.Baking: pizza.BakeFor,
+	models.Ready: demo.BotAfter, models.Delivering: pizza.DriveFor,
 }
 
 func deadline(o models.Order) time.Time { return o.UpdatedAt.Add(limits[o.Status]) }

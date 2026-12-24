@@ -3,9 +3,11 @@
 # the store's nats:listen, the couriers' nats:listen, and the scheduler,
 # which share one embedded NATS server. The couriers run apart from the
 # store, as third parties would.
-# Every start wipes the database and NATS, so the store opens fresh after
-# each deploy, crash, and nightly reset. When any process exits, the script
-# stops the others and exits, and Fly restarts the machine.
+# Demo only: every start wipes the database and NATS, so the store opens
+# fresh after each deploy, crash, and nightly reset. Leave out the rm line in
+# an app that keeps its data, or a deploy loses its orders and queued jobs.
+# When any process exits, the script stops the others and exits, and Fly
+# restarts the machine.
 set -eu
 APP=${APP:-./app}
 

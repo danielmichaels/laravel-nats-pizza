@@ -1,4 +1,4 @@
-package handlers
+package live
 
 import (
 	"cmp"
@@ -163,7 +163,8 @@ func (s *snapshot[T]) stats() (int, time.Duration) {
 	return n, d
 }
 
-func board(ctx context.Context) (views.Board, error) {
+// Board is the store as it was up to a few seconds ago.
+func Board(ctx context.Context) (views.Board, error) {
 	b, _, err := boards.get(ctx, loadBoard)
 	return b, err
 }

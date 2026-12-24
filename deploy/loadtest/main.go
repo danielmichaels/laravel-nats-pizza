@@ -410,7 +410,7 @@ func placeOrder() error {
 		return errors.New("no order form")
 	}
 	values := url.Values{"_token": {string(token[1])}, "pizza": {string(form[1])}, "nonce": {string(form[2])}}
-	post, _ := http.NewRequest("POST", *base+"/order", strings.NewReader(values.Encode()))
+	post, _ := http.NewRequest("POST", *base+"/orders", strings.NewReader(values.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.Header.Set("X-Forwarded-For", ip)
 	res, err = c.Do(post)

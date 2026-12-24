@@ -18,7 +18,9 @@ const (
 var EventsSubjects = []string{SubjectPlaced, SubjectDelivered}
 
 // OrderPlaced is stored, so the receipt printer gets it even when it is
-// down. The outbox commits it with the order.
+// down. The outbox commits it with the order. The order ID can name the
+// message, because the order's unique form ID stops a retry from saving a
+// second order. Without that reference, a retry would get a new ID.
 type OrderPlaced struct {
 	OrderID int64  `json:"order_id"`
 	Pizza   string `json:"pizza"`
@@ -56,9 +58,9 @@ type OrderChanged struct {
 
 func (OrderChanged) PublishOn() string { return SubjectChanged }
 
-// CourierRefused says that a full courier turned an order away. The couriers
-// play other companies, so they publish it as a message, and only the store
-// dispatches it as a Laravel event. Its nats tag fills SubjectRefused.
+// CourierRefused says that a full courier turned an order away. A courier is
+// another company, so it publishes a message, and only the store dispatches
+// it as a Laravel event. Its nats tag fills SubjectRefused.
 type CourierRefused struct {
 	Courier string `json:"courier" nats:"courier"`
 }

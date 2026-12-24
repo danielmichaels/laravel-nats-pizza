@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/feature"
 	"go.laravel.com/lottery"
 	"go.laravel.com/web"
@@ -49,7 +50,7 @@ func Menu(ctx context.Context) ([]Pizza, error) {
 		return menuCopy.pizzas, nil
 	}
 	key, items := "menu", menu
-	if s := SeasonAt(time.Now()); s != nil {
+	if s := SeasonAt(date.Now(ctx)); s != nil {
 		key, items = "menu."+s.Slug, append(append([]Pizza{}, s.Pizzas...), menu...)
 	}
 	pizzas, err := cache.Remember(ctx, key, 10*time.Minute, func(ctx context.Context) ([]Pizza, error) {
@@ -100,9 +101,6 @@ var Pineapple = feature.Define("pineapple", func(ctx context.Context, g *Guest) 
 })
 
 var Features = []feature.Definition{Pineapple}
-
-// BotID is the guest ID of every order that a bot places.
-const BotID = "bot"
 
 // Guest is a visitor. Visitors have no account: the session keeps a
 // generated name.

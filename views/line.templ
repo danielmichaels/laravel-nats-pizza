@@ -11,7 +11,7 @@ import (
 
 templ LinePage(menu []pizza.Pizza, b Board) {
 	if partial(ctx) && request(ctx).Header.Get("X-Store-Form") == "true" {
-		@Flash(status(ctx))
+		@Flash(notice(ctx))
 		@menuColumn(menu)
 		{{ return }}
 	}
@@ -32,7 +32,7 @@ templ menuColumn(menu []pizza.Pizza) {
 	<section id="menu" class="menu" aria-labelledby="col-menu">
 		<h2 class="col" id="col-menu">Menu</h2>
 		for _, p := range menu {
-			<form method="post" action="/order" { stay()... }>
+			<form method="post" action="/orders" { stay()... }>
 				@CSRFField(ctx)
 				<input type="hidden" name="pizza" value={ p.Slug }/>
 				<input type="hidden" name="nonce" value={ nonce() }/>
@@ -110,9 +110,9 @@ templ lineOrder(b Board, o models.Order, mine bool) {
 		}
 		switch  {
 			case o.Status == models.Waiting:
-				@claim(postURL("/kitchen/%d", o.ID), "Accept", o)
+				@claim(postURL("/orders/%d/kitchen-claim", o.ID), "Accept", o)
 			case o.Status == models.Ready && o.Courier != "":
-				@claim(postURL("/drive/%d", o.ID), "Take it", o)
+				@claim(postURL("/orders/%d/drive-claim", o.ID), "Take it", o)
 			case mine && Rateable(o):
 				<form class="rate" method="post" action={ postURL("/orders/%d/rating", o.ID) } { stay()... }>
 					@CSRFField(ctx)

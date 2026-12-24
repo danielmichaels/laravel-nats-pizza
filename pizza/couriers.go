@@ -4,42 +4,35 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"time"
-
-	"go.laravel.com/cache"
 
 	laravelnats "github.com/danielmichaels/laravel-nats"
 )
 
-// Courier is a third-party delivery company with a fixed fleet. Each busy
-// driver makes its next delivery dearer, so the cheapest courier changes as
-// the fleets fill up.
+// Courier is a delivery company that the store books. Fleet is how many of
+// its drivers work for the store.
 type Courier struct {
-	Slug, Name    string
-	Fleet         int
-	Base, PerBusy int64
-	book          laravelnats.Pattern[OrderToken]
+	Slug, Name string
+	Fleet      int
 }
 
-// OrderToken names the order in a courier's booking subject.
-type OrderToken struct {
-	Order int64 `nats:"order"`
-}
-
-func courier(slug, name string, fleet int, base, perBusy int64) Courier {
-	return Courier{Slug: slug, Name: name, Fleet: fleet, Base: base, PerBusy: perBusy,
-		book: laravelnats.MustPattern[OrderToken]("pizza.couriers." + slug + ".{order}.book")}
-}
-
+// Couriers are other companies. The store shares only subjects and JSON with
+// them, so a courier can run anywhere and in any language.
 var Couriers = []Courier{
-	courier("doortrash", "DoorTrash", 3, 300, 75),
-	courier("youber", "Youber Eats", 5, 400, 25),
-	courier("postmeh", "Postmeh", 8, 550, 10),
+	{Slug: "doortrash", Name: "DoorTrash", Fleet: 3},
+	{Slug: "youber", Name: "Youber Eats", Fleet: 5},
+	{Slug: "postmeh", Name: "Postmeh", Fleet: 8},
 }
+
+// CourierBooking names the courier and the order in a booking's subject.
+type CourierBooking struct {
+	Courier string `nats:"courier"`
+	Order   int64  `nats:"order"`
+}
+
+var courierBooking = laravelnats.MustPattern[CourierBooking]("pizza.couriers.{courier}.{order}.book")
 
 // OwnVan delivers when every courier stays full for CourierTries.
 const OwnVan = "store"
@@ -65,11 +58,11 @@ const (
 	// CourierStall ends collection when no other courier answers this soon.
 	CourierStall = 150 * time.Millisecond
 	CourierTries = 12
+	// NoDrivers is a full courier's answer to a quote request.
+	NoDrivers = "no_drivers"
 	// FleetFull tells the kitchen to try the next courier.
 	FleetFull    = "fleet_full"
 	CourierRetry = 5 * time.Second
-	// A driver whose release is lost comes back after DriverFor.
-	DriverFor = 5 * time.Minute
 )
 
 // CourierRequest asks a courier to price or book a delivery to a house.
@@ -95,133 +88,10 @@ type Booking struct {
 	Fleet   int    `json:"fleet"`
 }
 
-// CourierServices run apart from the store, as nats:listen --service=<slug>.
-// Each courier answers quotes in its own queue group, so one request gets
-// one quote from each courier however many processes run it.
-func CourierServices() []laravelnats.Service {
-	services := make([]laravelnats.Service, 0, len(Couriers))
-	for _, c := range Couriers {
-		services = append(services, laravelnats.Service{
-			Name: c.Slug, Version: ServiceVersion, Description: c.Name + " delivery quotes and bookings",
-			Metadata: map[string]string{"fleet": strconv.Itoa(c.Fleet)},
-			Subscriptions: []laravelnats.Subscription{
-				laravelnats.Reply(SubjectCourierQuote, c.quote).Queue(c.Slug),
-				laravelnats.Reply(c.book.String(), c.booking),
-				laravelnats.Subscribe(SubjectDelivered, c.release).Durable(c.Slug),
-			},
-		})
-	}
-	return services
-}
-
-func (c Courier) price(busy, house int) int64 {
-	return c.Base + c.PerBusy*int64(busy) + DeliveryFee(house) - 250
-}
-
-func (c Courier) driver(slot int) string { return fmt.Sprintf("couriers.%s.driver.%d", c.Slug, slot) }
-
-// turnDown tells the store that the courier refused an order. A failed
-// publish must not turn the refusal into an error reply.
-func (c Courier) turnDown(ctx context.Context) {
-	if err := laravelnats.Publish(ctx, SubjectRefused, CourierRefused{Courier: c.Slug}); err != nil {
-		slog.WarnContext(ctx, "a courier refusal was not published", "courier", c.Slug, "error", err)
-	}
-}
-
-func (c Courier) bookingKey(order int64) string {
-	return fmt.Sprintf("couriers.%s.booked.%d", c.Slug, order)
-}
-
-func (c Courier) busy(ctx context.Context) (int, error) {
-	n := 0
-	for slot := range c.Fleet {
-		held, err := cache.RestoreLock(c.driver(slot), "").IsLocked(ctx)
-		if err != nil {
-			return 0, err
-		}
-		if held {
-			n++
-		}
-	}
-	return n, nil
-}
-
-func (c Courier) quote(ctx context.Context, req CourierRequest) (CourierQuote, error) {
-	busy, err := c.busy(ctx)
-	if err != nil {
-		return CourierQuote{}, err
-	}
-	if busy >= c.Fleet {
-		c.turnDown(ctx)
-		return CourierQuote{}, &laravelnats.ReplyError{Code: "no_drivers", Description: fmt.Sprintf("All %d %s drivers are out.", c.Fleet, c.Name)}
-	}
-	return CourierQuote{Courier: c.Slug, Cents: c.price(busy, req.House), Busy: busy, Fleet: c.Fleet}, nil
-}
-
-func (c Courier) booking(ctx context.Context, req CourierRequest) (Booking, error) {
-	token, err := c.book.Params(ctx)
-	if err != nil {
-		return Booking{}, err
-	}
-	return c.reserve(ctx, token.Order, req.House)
-}
-
-// reserve holds one free driver for the order. A repeated booking for the
-// same order returns the first one, so a retried step takes no second driver.
-func (c Courier) reserve(ctx context.Context, order int64, house int) (Booking, error) {
-	key := c.bookingKey(order)
-	if b, found, err := cache.Get[Booking](ctx, key); err != nil || found {
-		return b, err
-	}
-	busy, err := c.busy(ctx)
-	if err != nil {
-		return Booking{}, err
-	}
-	for slot := range c.Fleet {
-		lock := cache.Lock(c.driver(slot), DriverFor)
-		got, err := lock.Acquire(ctx)
-		if err != nil {
-			return Booking{}, err
-		}
-		if !got {
-			continue
-		}
-		b := Booking{Courier: c.Slug, Slot: slot, Cents: c.price(busy, house), Busy: min(busy+1, c.Fleet), Fleet: c.Fleet}
-		added, err := cache.Add(ctx, key, b, DriverFor)
-		if err == nil && added {
-			return b, nil
-		}
-		_, releaseErr := lock.Release(ctx)
-		if err = errors.Join(err, releaseErr); err != nil {
-			return Booking{}, err
-		}
-		b, _, err = cache.Get[Booking](ctx, key)
-		return b, err
-	}
-	c.turnDown(ctx)
-	return Booking{}, &laravelnats.ReplyError{Code: FleetFull, Description: fmt.Sprintf("%s filled up. Try another courier.", c.Name)}
-}
-
-// release frees the order's driver once. Only the booking's owner deletes
-// the lock, and the booking goes with it, so a repeated event does nothing.
-func (c Courier) release(ctx context.Context, e OrderDelivered) error {
-	if e.Courier != c.Slug {
-		return nil
-	}
-	key := c.bookingKey(e.OrderID)
-	b, found, err := cache.Get[Booking](ctx, key)
-	if err != nil || !found {
-		return err
-	}
-	if err := cache.RestoreLock(c.driver(b.Slot), "").ForceRelease(ctx); err != nil {
-		return err
-	}
-	return cache.Forget(ctx, key)
-}
-
 // CourierQuotes asks every courier at once and returns their prices,
 // cheapest first. A full courier answers no_drivers and adds no price, so
-// an empty list means that every courier that answered is full.
+// an empty list means that no courier has a free driver to offer. Any other
+// failure is logged, and the other couriers' prices still count.
 func CourierQuotes(ctx context.Context, house int) ([]CourierQuote, error) {
 	replies, err := laravelnats.RequestMany[CourierQuote](ctx, SubjectCourierQuote, CourierRequest{House: house},
 		laravelnats.MaxReplies(len(Couriers)), laravelnats.Stall(CourierStall))
@@ -230,7 +100,12 @@ func CourierQuotes(ctx context.Context, house int) ([]CourierQuote, error) {
 	}
 	var quotes []CourierQuote
 	for r, err := range replies {
-		if err == nil && CourierName(r.Value.Courier) != "" {
+		var refused *laravelnats.ServiceError
+		switch {
+		case errors.As(err, &refused) && refused.Code == NoDrivers:
+		case err != nil:
+			slog.WarnContext(ctx, "a courier quote failed", "error", err)
+		case CourierName(r.Value.Courier) != "":
 			quotes = append(quotes, r.Value)
 		}
 	}
@@ -252,8 +127,7 @@ func BookCheapest(ctx context.Context, order int64, house int) (Booking, error) 
 		return Booking{}, err
 	}
 	for _, q := range quotes {
-		c := Couriers[slices.IndexFunc(Couriers, func(c Courier) bool { return c.Slug == q.Courier })]
-		subject, err := c.book.Build(OrderToken{Order: order})
+		subject, err := courierBooking.Build(CourierBooking{Courier: q.Courier, Order: order})
 		if err != nil {
 			return Booking{}, err
 		}

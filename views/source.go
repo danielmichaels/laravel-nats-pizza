@@ -21,8 +21,11 @@ var examples = []struct {
 	parts     []excerpt
 }{
 	{"place", "Queue the order", []excerpt{
-		{"handlers/pages.go", "job := pizza.PlaceOrder", ".Dispatch(r, job)"},
-		{"pizza/orders.go", "func (PlaceOrder) JobName", "\n}"},
+		{"handlers/orders/orders.go", "func (f *NewOrder) Rules", "\n}"},
+		{"handlers/orders/orders.go", "func Store(", "\n}"},
+		{"handlers/orders/orders.go", "func queueOrder(", "\n}"},
+		{"pizza/orders.go", "type PlaceOrder struct", "5 * time.Second}}\n}"},
+		{"pizza/orders.go", "func (j PlaceOrder) Handle", "\n}"},
 	}},
 	{"quote", "Request a price", []excerpt{
 		{"pizza/orders.go", "const QuoteWithin", "\n}"},
@@ -30,37 +33,38 @@ var examples = []struct {
 		{"pizza/orders.go", "func Price(", "\n}"},
 	}},
 	{"save", "Save the order and start delivery", []excerpt{
-		{"pizza/orders.go", "err = db.Transaction(", "\n\t})"},
+		{"pizza/orders.go", "err = db.Transaction(", "return order, nil\n\t}"},
 	}},
 	{"placed", "Publish the order to JetStream", []excerpt{
-		{"pizza/messages.go", "func (OrderPlaced) PublishDurableOn", "e.OrderID) }"},
-		{"pizza/listen.go", "laravelnats.Subscribe(SubjectPlaced, queueReceipt", "Durable(\"receipts\"),"},
-		{"pizza/listen.go", "laravelnats.Subscribe(SubjectPlaced, ring", "Durable(\"till\"),"},
+		{"pizza/messages.go", "type OrderPlaced struct", "e.OrderID) }"},
+		{"pizza/listen.go", "var StoreService", "\n}}"},
 	}},
 	{"receipt", "Queue the receipt once", []excerpt{
 		{"pizza/listen.go", "func queueReceipt(", "\n}"},
-		{"pizza/listen.go", "func (PrintReceipt) JobName", "\n}"},
+		{"pizza/listen.go", "type PrintReceipt struct", "5 * time.Second}}\n}"},
+		{"pizza/listen.go", "func (j PrintReceipt) Handle", "\n}"},
 	}},
 	{"till", "Add the sale to the till", []excerpt{
 		{"pizza/listen.go", "func ring(", "\n}"},
 		{"pizza/listen.go", "func countOnce[", "\n}"},
 	}},
 	{"workflow", "Run the delivery workflow", []excerpt{
-		{"pizza/deliver.go", "func (Deliver) WorkflowName", "\n}"},
-		{"pizza/deliver.go", "func waitOrBot(", "\n}"},
+		{"pizza/deliver.go", "type Deliver struct", "\n}"},
+		{"pizza/deliver.go", "func (d Deliver) Handle(", "\n}"},
 		{"pizza/orders.go", "func Claim[", "\n}"},
 	}},
 	{"couriers", "Book the cheapest courier", []excerpt{
-		{"pizza/couriers.go", "func CourierServices(", "\n}"},
+		{"pizza/couriers.go", "func CourierQuotes(", "\n}"},
 		{"pizza/couriers.go", "func BookCheapest(", "\n}"},
-		{"pizza/couriers.go", "func (c Courier) quote(", "\n}"},
-		{"pizza/couriers.go", "func (c Courier) turnDown(", "\n}"},
+		{"demo/couriers.go", "func CourierServices(", "\n}"},
+		{"demo/couriers.go", "func (c courier) quote(", "\n}"},
+		{"pizza/messages.go", "type CourierRefused struct", "\n}"},
 		{"pizza/listen.go", "laravelnats.Event[CourierRefused]", "Queue(\"refusals\"),"},
 		{"pizza/listen.go", "func CountRefusal(", "\n}"},
 	}},
 	{"delivered", "Publish the delivery event", []excerpt{
 		{"pizza/deliver.go", "func (d Deliver) handOver", "\n}"},
-		{"pizza/messages.go", "func (OrderDelivered) PublishDurableOn", "e.OrderID) }"},
+		{"pizza/messages.go", "type OrderDelivered struct", "e.OrderID) }"},
 	}},
 	{"stats", "Count the delivery", []excerpt{
 		{"pizza/listen.go", "laravelnats.Subscribe(SubjectDelivered", "Durable(\"stats\"),"},
@@ -101,9 +105,19 @@ func (e excerpt) read() (code, url string) {
 	if !found || !ended {
 		return "", url
 	}
-	code = e.start + body + e.end
-	line := strings.Count(before, "\n") + 1
+	start := len(before)
 	indent := before[strings.LastIndex(before, "\n")+1:]
+	// The comment above the code explains it, so the excerpt starts there.
+	for {
+		above := strings.TrimSuffix(before[:start], "\n"+indent)
+		line := strings.LastIndex(above, "\n") + 1
+		if len(above) == start || !strings.HasPrefix(above[line:], indent+"//") {
+			break
+		}
+		start = line + len(indent)
+	}
+	code = before[start:] + e.start + body + e.end
+	line := strings.Count(before[:start], "\n") + 1
 	return strings.ReplaceAll(code, "\n"+indent, "\n"), fmt.Sprintf("%s#L%d-L%d", url, line, line+strings.Count(code, "\n"))
 }
 

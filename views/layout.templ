@@ -164,7 +164,7 @@ templ pageMain(p Page) {
 		if p.Stream != "" {
 			<div id={ "stream-" + nonce() } hidden data-init={ "@get('" + p.Stream + "', {openWhenHidden: true, requestCancellation: 'cleanup', retry: 'always', retryMaxCount: Infinity})" }></div>
 		}
-		@Flash(status(ctx))
+		@Flash(notice(ctx))
 		@RushBanner(nil)
 		{ children... }
 		@footer()

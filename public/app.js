@@ -122,10 +122,10 @@
 	let conn = null
 	const leave = (id) => {
 		if (!id) return
-		const body = new URLSearchParams({ conn: id })
+		const body = new URLSearchParams({ _method: 'DELETE', conn: id })
 		const token = document.querySelector('#conn input[name=_token]')
 		if (token) body.set('_token', token.value)
-		navigator.sendBeacon('/presence/leave', body)
+		navigator.sendBeacon('/stream', body)
 	}
 	new MutationObserver(() => {
 		const id = $('conn')?.dataset.conn

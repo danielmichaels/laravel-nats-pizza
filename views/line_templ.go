@@ -36,7 +36,7 @@ func LinePage(menu []pizza.Pizza, b Board) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		if partial(ctx) && request(ctx).Header.Get("X-Store-Form") == "true" {
-			templ_7745c5c3_Err = Flash(status(ctx)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = Flash(notice(ctx)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -118,7 +118,7 @@ func menuColumn(menu []pizza.Pizza) templ.Component {
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<form method=\"post\" action=\"/order\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<form method=\"post\" action=\"/orders\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -653,12 +653,12 @@ func lineOrder(b Board, o models.Order, mine bool) templ.Component {
 		}
 		switch {
 		case o.Status == models.Waiting:
-			templ_7745c5c3_Err = claim(postURL("/kitchen/%d", o.ID), "Accept", o).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = claim(postURL("/orders/%d/kitchen-claim", o.ID), "Accept", o).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		case o.Status == models.Ready && o.Courier != "":
-			templ_7745c5c3_Err = claim(postURL("/drive/%d", o.ID), "Take it", o).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = claim(postURL("/orders/%d/drive-claim", o.ID), "Take it", o).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

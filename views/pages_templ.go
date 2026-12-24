@@ -326,7 +326,7 @@ func RunLive(o models.Order, run workflow.RunInfo, found bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<p>Each sleep or wait schedules <code>laravel.workflow.advance</code> on the NATS queue. A JetStream KV lock lets one person claim a wait. If nobody claims the kitchen or the drive in time, a bot takes over.</p><table class=\"steps-table\"><thead><tr><th>Kind</th><th>Name</th><th>Status</th><th>Took</th></tr></thead> <tbody id=\"run-steps\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<p>A <code>laravel.workflow.advance</code> job on the NATS queue moves the run on after each sleep and each claim. A JetStream KV lock lets one person claim a wait. If nobody claims the kitchen or the drive in time, a bot does.</p><table class=\"steps-table\"><thead><tr><th>Kind</th><th>Name</th><th>Status</th><th>Took</th></tr></thead> <tbody id=\"run-steps\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

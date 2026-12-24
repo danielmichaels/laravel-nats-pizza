@@ -1,7 +1,7 @@
 // Package redact replaces the private values that pass through the store,
-// guest IDs, session IDs, CSRF tokens, and IP addresses, with a short keyed
-// hash. The same value gets the same hash, so the NATS wire and the logs
-// still show which messages belong together, but nobody can recover it.
+// guest IDs, session IDs, CSRF tokens, lock owners, and IP addresses, with a
+// short keyed hash. The same value gets the same hash, so the NATS wire and
+// the logs still show which messages belong together, but nobody can recover it.
 package redact
 
 import (
@@ -24,6 +24,8 @@ var private = []*regexp.Regexp{
 	// Rate limit keys are 32 hex digits made from the guest ID or the IP
 	// address, which an unkeyed hash can't hide.
 	regexp.MustCompile(`\b[0-9a-f]{32}\b`),
+	// Lock owners are 26 base32 characters.
+	regexp.MustCompile(`\b[A-Z2-7]{26}\b`),
 	// Session IDs and CSRF tokens are 40 letters and digits.
 	regexp.MustCompile(`\b[A-Za-z0-9]{40}\b`),
 }

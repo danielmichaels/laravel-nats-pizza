@@ -2,11 +2,9 @@ package pizza
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
-	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -20,32 +18,30 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 )
 
-// Subscriptions are the store's own, run as nats:listen --service=store.
-var Subscriptions = []laravelnats.Subscription{
-	laravelnats.Subscribe(SubjectPlaced, queueReceipt).Durable("receipts"),
+// ReceiptsConsumer remembers which orders the receipt printer has handled.
+const ReceiptsConsumer = "receipts"
+
+// StoreService runs as nats:listen --service=store. It has no version,
+// because service discovery lists only replies.
+var StoreService = laravelnats.Service{Name: "store", Subscriptions: []laravelnats.Subscription{
+	laravelnats.Subscribe(SubjectPlaced, queueReceipt).Durable(ReceiptsConsumer),
 	laravelnats.Subscribe(SubjectDelivered, countDelivery).Durable("stats"),
 	laravelnats.Subscribe(SubjectPlaced, ring).Durable("till"),
-	laravelnats.Subscribe(SubjectChanged, audit).Queue("audit").Concurrency(4),
+	laravelnats.Subscribe(SubjectChanged, logChange).Queue("order-log").Concurrency(4),
 	laravelnats.Event[CourierRefused](SubjectRefused).Queue("refusals"),
-}
+}}
 
 // PricingService answers quotes. Its version advertises it to NATS service
-// discovery, which lists only replies, so the store has no version.
+// discovery.
 var PricingService = laravelnats.Service{
 	Name: "pricing", Version: ServiceVersion, Description: "Prices a pizza and its delivery",
-	Subscriptions: []laravelnats.Subscription{laravelnats.Reply(SubjectQuote, Price)},
+	// Price waits for the couriers, so one slow courier must not hold up the next guest's price.
+	Subscriptions: []laravelnats.Subscription{laravelnats.Reply(SubjectQuote, Price).Concurrency(4)},
 }
 
-// Services are what nats:listen handles: the store, its pricing, and the
-// couriers that play third parties. Each process can run some of them with
-// --service.
-var Services = append([]laravelnats.Service{{Name: "store", Subscriptions: Subscriptions}, PricingService}, CourierServices()...)
-
-// The receipt printer jams on the first delivery of about one order in
-// JamOneIn, at random, so JetStream delivers the event again.
-const JamOneIn = 5
-
-var ErrPrinterJam = errors.New("the receipt printer jammed")
+// Services are what nats:listen handles. Each process can run some of them
+// with --service.
+var Services = []laravelnats.Service{StoreService, PricingService}
 
 // queueReceipt turns a stored OrderPlaced into a job. A message that
 // arrives twice dispatches a job with the same deduplication ID, which the
@@ -55,9 +51,6 @@ func queueReceipt(ctx context.Context, e OrderPlaced) error {
 	job := PrintReceipt{OrderID: e.OrderID}
 	if msg, ok := laravelnats.MessageFrom(ctx); ok && msg.Metadata != nil {
 		job.EventSeq, job.Delivery = msg.Metadata.Sequence.Stream, msg.Metadata.NumDelivered
-	}
-	if job.Delivery == 1 && rand.IntN(JamOneIn) == 0 {
-		return ErrPrinterJam
 	}
 	_, err := queue.DeduplicationID(fmt.Sprintf("receipt-%d", e.OrderID)).Dispatch(ctx, job)
 	return err
@@ -71,6 +64,10 @@ type PrintReceipt struct {
 }
 
 func (PrintReceipt) JobName() string { return "pizza.print-receipt" }
+
+func (PrintReceipt) JobOptions() queue.Options {
+	return queue.Options{Tries: 3, Backoff: []time.Duration{time.Second, 5 * time.Second}}
+}
 
 func (j PrintReceipt) Handle(ctx context.Context) error {
 	o, err := model.Find[models.Order](ctx, j.OrderID)
@@ -232,7 +229,10 @@ func countOnce[T any](ctx context.Context, key string, id int64, add func(*T)) e
 	}
 }
 
-func audit(ctx context.Context, e OrderChanged) error {
+// logChange writes to the app's log. These are live messages, so it misses
+// the changes made while it restarts. An audit trail needs a stored subject
+// and a Durable subscription.
+func logChange(ctx context.Context, e OrderChanged) error {
 	slog.InfoContext(ctx, "order changed", "order_id", e.OrderID, "status", e.Status)
 	return nil
 }
