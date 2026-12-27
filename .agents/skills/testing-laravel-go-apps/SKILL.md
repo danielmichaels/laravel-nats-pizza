@@ -5,7 +5,7 @@ description: Writes straightforward, high-signal tests for Laravel for Go applic
 
 # Testing Laravel for Go Applications
 
-Consult `<docs>/testing.md` (found via `.agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`) and the `# Testing` section of any subsystem guide (`queues.md`, `mail.md`, `events.md`, `notifications.md`, `http-client.md`, `filesystem.md`) for exact assertion methods.
+Consult `<docs>/testing.md` (found via `.agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`) and the `# Testing` section of any subsystem guide (`queues.md`, `mail.md`, `events.md`, `notifications.md`, `http-client.md`, `filesystem.md`, `ai.md`) for exact assertion methods.
 
 ## Core Testing Philosophy
 
@@ -87,7 +87,7 @@ func TestUsersCanCreateAPost(t *testing.T) {
 
 - Web / Inertia forms: `client.Post("/posts", url.Values{...})` (validation failures redirect back with session errors).
 - JSON APIs: `client.GetJSON`, `client.PostJSON`, `client.PutJSON`, `client.PatchJSON`, `client.DeleteJSON`.
-- Auth: `client.ActingAs(&user)` for session auth; `.WithToken("...")` for bearer tokens.
+- Auth: `client.ActingAs(&user)` for session auth (chain `.WithScopes(...)` for token scopes or `.PasswordConfirmed()` for `auth.RequirePassword` routes); `.WithToken("...")` for real bearer tokens; `.TwoFactorCode()` on the response that started 2FA setup, or `auth.GenerateTwoFactorCredentials(client.Context())` with `credentials.CurrentCode(client.Context())` for 2FA login tests.
 - For Inertia use `.AssertInertia("Posts/Index").AssertProp("posts", ...)`.
 - You may use `client.GetRoute("posts.show", &post)` and similar methods for testing named routes, `client.Find[models.Post](id)` for a known key, and `client.Refresh(&post)` to reload an existing model in place.
 - Database assertions: `client.AssertDatabaseHas`, `AssertDatabaseMissing`, `AssertDatabaseCount`, `AssertModelExists`, `AssertModelMissing`, or query the model with `client.Context()`.
@@ -114,6 +114,7 @@ Pass `client` to each fake's `New` before sending requests. An application holds
 | Processes | `processes := processtest.New(client)` |
 | File storage | `tests.New(t, laraveltest.FakeDisk("public"))` |
 | Feature flags | `feature.Fake(client.Context(), features.NewAPI, true)` |
+| AI SDK | `fake := aitest.New(client)` (or `aitest.FakeImages`, `FakeAudio`, `FakeTranscriptions`, `FakeEmbeddings`, `FakeClassification`) |
 
 Prefer faking notifications as a whole (`notificationtest.New(client)`) rather than faking individual delivery channels like Slack or SMS separately. For custom application services, replace the field on `services.From(client.Context())` before sending requests.
 
