@@ -51,7 +51,7 @@ Ask what happens if nobody is listening when the message is sent.
 
 **Add the outbox when a message describes a database change.** The order, its messages and its workflow commit together, so a crash can't save an order that nobody hears about. The outbox applies to live and stored messages alike.
 
-**Give anything that can be retried a unique reference.** The outbox sends a saved order's message, but it doesn't stop a retry from saving the order again. Each order form has an ID, and a unique index on `form_id` turns a repeated job into the same order. See [when the commit reply is lost](https://github.com/danielmichaels/laravel-nats/blob/v0.11.0/docs/outbox.md#when-the-commit-reply-is-lost).
+**Give anything that can be retried a unique reference.** The outbox sends a saved order's message, but it doesn't stop a retry from saving the order again. Each order form has an ID, and a unique index on `form_id` turns a repeated job into the same order. See [when the commit reply is lost](https://github.com/danielmichaels/laravel-nats/blob/v0.11.1/docs/outbox.md#when-the-commit-reply-is-lost).
 
 **Expect to handle a stored message twice.** JetStream delivers at least once, so each handler checks for work that is already done.
 
@@ -66,10 +66,11 @@ To remove the simulation, delete `demo/` and the two `demo` calls in `bootstrap/
 | The demo | In your app |
 | --- | --- |
 | `deploy/start.sh` deletes the database and all NATS data at every start, and `demo.Schedule` exits at 06:00 UTC to reset the store | Keep both. Remove the `rm` line and the nightly reset |
-| One machine runs an embedded NATS server and SQLite | Set `NATS_URL` to a NATS cluster and `cfg.Replicas = 3`, and use a shared database. See [production](https://github.com/danielmichaels/laravel-nats/blob/v0.11.0/docs/production.md) |
+| One machine runs an embedded NATS server and SQLite | Set `NATS_URL` to a NATS cluster and `cfg.Replicas = 3`, and use a shared database. See [production](https://github.com/danielmichaels/laravel-nats/blob/v0.11.1/docs/production.md) |
 | One script runs all five processes, and stops them all when one exits | Run each command as its own service, so each restarts and scales alone |
+| `fly.toml` gives the processes 25 seconds to stop, because the next start deletes the queue anyway | Give each queue worker 75 seconds more than your longest job. In a NATS outage, it can need that long to claim a job and to delete it afterwards. See [failure cases](https://github.com/danielmichaels/laravel-nats/blob/v0.11.1/docs/queues.md#failure-cases) |
 | `demo.Configure` limits the queue and session streams, which drop the oldest entries when full | Leave them unset, and limit the storage of the NATS account |
-| The couriers in `demo/couriers.go` play other companies, but share the store's binary, cache and NATS account | Give another company its own app and [NATS account](https://github.com/danielmichaels/laravel-nats/blob/v0.11.0/docs/production.md#protect-request-and-reply-subjects), and share only subjects and JSON |
+| The couriers in `demo/couriers.go` play other companies, but share the store's binary, cache and NATS account | Give another company its own app and [NATS account](https://github.com/danielmichaels/laravel-nats/blob/v0.11.1/docs/production.md#protect-request-and-reply-subjects), and share only subjects and JSON |
 | The web server subscribes to `>` to show the NATS wire | Grant each process only the subjects it needs. A `>` subscriber also makes a request to an offline service time out, where NATS would otherwise fail it at once |
 | The till and delivery totals live in the cache | Count them in the database, with a unique order ID |
 | The receipt printer jams on purpose, and bots order, cook and drive | Leave out `demo/`. An order then waits until a person claims it |

@@ -58,7 +58,7 @@ func Options() laravel.Options {
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			if trustedProxy != "" {
-				m.Proxies = []string{trustedProxy}
+				m.TrustedProxies = []string{trustedProxy}
 			}
 		},
 		LogHandler: func(next slog.Handler, env *config.Env) (slog.Handler, error) {
