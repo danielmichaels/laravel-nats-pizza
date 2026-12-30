@@ -113,7 +113,7 @@ func Stream(r *web.Request, page string, orderID int64) *web.Response {
 			if err := checkOrder(); err != nil {
 				return err
 			}
-			v := viewer{page: page, orderID: orderID, guestID: g.ID}
+			v := viewer{page: page, orderID: orderID, guestID: g.ID, guestName: g.Name}
 			if page != "stats" {
 				if err := v.write(r, batch{tick: &update{}}, send, patch); err != nil {
 					return err
@@ -151,6 +151,7 @@ type viewer struct {
 	page      string
 	orderID   int64
 	guestID   string
+	guestName string
 	last      time.Time
 	cars      web.Event
 	rush      web.Event
@@ -211,6 +212,14 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 		v.online = true
 		if rows := p.rows[v.guestID]; len(rows) > 0 {
 			if err := send(patchEvent(`<span class="you-badge">you</span>`, strings.Join(rows, ","), "append")); err != nil {
+				return err
+			}
+		}
+	}
+	// The buyer's own form already told them.
+	if u.bought != nil && u.bought.By != v.guestName {
+		if upgrade, ok := pizza.FindUpgrade(u.bought.Upgrade); ok {
+			if err := patch(views.Flash(u.bought.By + " bought " + upgrade.What() + ".")); err != nil {
 				return err
 			}
 		}
@@ -306,7 +315,7 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 func (v *viewer) refresh(u *update) bool {
 	switch v.page {
 	case "stats", "store":
-		return len(u.changed) > 0 || v.behind
+		return len(u.changed) > 0 || u.bought != nil || v.behind
 	case "run":
 		_, ok := u.changed[v.orderID]
 		return ok

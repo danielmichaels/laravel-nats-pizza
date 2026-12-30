@@ -165,9 +165,10 @@ func Stats(ctx context.Context) (int64, time.Duration, error) {
 	return d.Count, time.Duration(d.Seconds/d.Count) * time.Second, nil
 }
 
-// Till is the money the store has taken today.
+// Till is the money the store has taken today. Balance is what guests can
+// still spend on upgrades.
 type Till struct {
-	Orders, Pizzas, Surcharges, Delivery int64
+	Orders, Pizzas, Surcharges, Delivery, Balance int64
 }
 
 func (t Till) Total() int64 { return t.Pizzas + t.Surcharges + t.Delivery }
@@ -178,6 +179,7 @@ func ring(ctx context.Context, e OrderPlaced) error {
 		t.Pizzas += e.Quote.Pizza
 		t.Surcharges += e.Surcharge
 		t.Delivery += e.Delivery
+		t.Balance = min(t.Balance+e.Quote.Pizza+e.Surcharge+e.Delivery, TillMax)
 	})
 }
 

@@ -36,7 +36,7 @@ func TestRingCountsEachOrderOnceUnderRepeatsAndConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Till{Orders: 100, Pizzas: 100*1000 + 5050, Surcharges: 5050, Delivery: 100 * 300}
+	want := Till{Orders: 100, Pizzas: 100*1000 + 5050, Surcharges: 5050, Delivery: 100 * 300, Balance: 100*1300 + 2*5050}
 	if got != want {
 		t.Fatalf("till = %+v, want %+v", got, want)
 	}

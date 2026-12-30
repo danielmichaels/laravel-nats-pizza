@@ -188,7 +188,7 @@ func isStore(s string) bool {
 	return strings.HasPrefix(s, "pizza.") ||
 		strings.HasPrefix(s, "laravel.queues.") ||
 		strings.HasPrefix(s, "$KV.LARAVEL_LOCKS.") && (strings.Contains(s, ".claim.orders.") || strings.Contains(s, ".couriers.")) ||
-		strings.HasPrefix(s, "$KV.LARAVEL_CACHE.") && strings.Contains(s, ".couriers.") ||
+		strings.HasPrefix(s, "$KV.LARAVEL_CACHE.") && (strings.Contains(s, ".couriers.") || strings.Contains(s, ".upgrade.") || strings.Contains(s, ".till.")) ||
 		isRushWrite(s) || isDiscovery(s)
 }
 

@@ -298,7 +298,7 @@ func MessagePath(o models.Order, run workflow.RunInfo, found bool) templ.Compone
 			return templ_7745c5c3_Err
 		}
 		if o.Courier == pizza.OwnVan {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "Every courier stayed full, so our own van took it.")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "Every courier was full, so our own van took it.")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

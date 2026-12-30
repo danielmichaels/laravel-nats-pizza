@@ -16,6 +16,7 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/handlers/stats"
 	"github.com/danielmichaels/laravel-nats-pizza/handlers/storefront"
 	"github.com/danielmichaels/laravel-nats-pizza/handlers/streams"
+	"github.com/danielmichaels/laravel-nats-pizza/handlers/upgrades"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -28,6 +29,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Post("/orders/{order}/drive-claim", driveclaims.Store)
 	route.Post("/orders/{order}/rating", ratings.Store)
 	route.Get("/orders/{order}/receipt", receipts.Show)
+	route.Post("/upgrades/{upgrade}", upgrades.Store)
 
 	route.Get("/stream", streams.Show)
 	route.Delete("/stream", streams.Destroy)

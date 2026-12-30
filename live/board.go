@@ -33,11 +33,15 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 	if err != nil {
 		return views.Board{}, err
 	}
+	upgrades, err := upgradeRows(ctx)
+	if err != nil {
+		return views.Board{}, err
+	}
 	couriers, err := courierRows(ctx, open)
 	if err != nil {
 		return views.Board{}, err
 	}
-	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Recent: recent, Couriers: couriers, Lanes: []views.Lane{
+	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Upgrades: upgrades, Recent: recent, Couriers: couriers, Lanes: []views.Lane{
 		{Stage: models.Waiting, Title: "Kitchen", Empty: "No tickets right now."},
 		{Stage: models.Baking, Title: "Oven", Empty: "The oven is empty."},
 		{Stage: models.Ready, Title: "Ready", Empty: "Nothing to deliver yet."},
@@ -49,6 +53,26 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 		b.Lanes[i].Orders = append(b.Lanes[i].Orders, o)
 	}
 	return b.WithSharedViews(), nil
+}
+
+func upgradeRows(ctx context.Context) ([]views.UpgradeRow, error) {
+	running, err := pizza.Running(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rush, err := pizza.CurrentRush(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]views.UpgradeRow, len(pizza.Upgrades))
+	for i, u := range pizza.Upgrades {
+		p := running[u.Slug]
+		rows[i] = views.UpgradeRow{Upgrade: u, By: p.By, Until: p.Until}
+		if u.Slug == pizza.FlashSale && p.By == "" && rush != nil {
+			rows[i].Until = rush.Until
+		}
+	}
+	return rows, nil
 }
 
 // courierRows lists the couriers, then the store's van, with their totals

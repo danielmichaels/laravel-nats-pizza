@@ -110,6 +110,19 @@ main { padding: 20px 24px 80px; }
 :root[data-wire] .flash, :root[data-map] .flash { bottom: 324px; }
 @keyframes flash { 0%, 100% { opacity: 0; visibility: hidden; } 4%, 92% { opacity: 1; visibility: visible; } }
 
+.till { display: grid; grid-template-columns: 230px repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.purse { display: grid; gap: 6px; align-content: center; padding-right: 12px; --dot: var(--s-ready); }
+.purse h2 { font-size: 13.5px; color: var(--soft); }
+.purse p > b { font-size: 24px; font-weight: 650; line-height: 1.15; }
+.upgrade { display: grid; grid-template-rows: auto 1fr auto; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid transparent; box-shadow: 0 1px 2px var(--shade); --dot: var(--s-ready); }
+.upgrade.on { border-color: var(--dot); }
+.upgrade h3 { margin: 0; font-size: 14.5px; color: var(--ink); }
+.upgrade .act:not(:disabled) { border-color: var(--dot); }
+.act:disabled { color: var(--faint); border-color: var(--line); background: none; cursor: default; }
+.act small { font-weight: 400; }
+.running { min-height: 34px; line-height: 1.25; }
+.running > .soft { display: block; }
+
 .line { display: grid; grid-template-columns: 230px repeat(5, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .line-live { display: contents; }
 .col { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px; margin-bottom: 2px; font-size: 13.5px; color: var(--soft); }
@@ -320,6 +333,8 @@ tr.failed, tr.cancelled { --st: var(--red); }
 
 @media (max-width: 1100px) {
     .line { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .till { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .purse { grid-column: 1 / -1; padding: 0; }
     .totals { gap: 18px; }
 }
 @media (max-width: 800px) {
@@ -333,6 +348,13 @@ tr.failed, tr.cancelled { --st: var(--red); }
     main { padding-inline: 16px; }
     .line { grid-template-columns: minmax(0, 1fr); }
     .lane { min-height: 0; }
+    .till { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .upgrade { grid-template: "name buy" auto "effect buy" auto / minmax(0, 1fr) 128px; gap: 0 12px; align-items: center; padding: 10px 12px; }
+    .upgrade > .soft { grid-area: effect; }
+    .upgrade > :is(.act, .running) { grid-area: buy; }
+    .upgrade .act small { display: block; line-height: 1; }
+    .upgrade .dot { display: none; }
+    .upgrade .act { height: 40px; line-height: 1.15; }
     .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .peek { flex: 1; justify-content: space-between; gap: 8px; padding: 0 16px; }
     .peek:last-child { flex: 1; }

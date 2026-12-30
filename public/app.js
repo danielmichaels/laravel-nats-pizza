@@ -193,7 +193,7 @@
 		const live = $('line-live') || $('run-live')
 		if (!live) return
 		const now = serverTime(live)
-		for (const el of live.querySelectorAll('[data-until]')) {
+		for (const el of $('page').querySelectorAll('[data-until]')) {
 			const { since, until } = el.dataset
 			if (since) {
 				el.style.width = Math.min(100, Math.max(0, (now - since) / (until - since) * 100)) + '%'

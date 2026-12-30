@@ -16,6 +16,7 @@ var subjectNotes = map[string]string{
 	pizza.SubjectDelivered: "Counted in the day's stats. Durable subscription.",
 	pizza.SubjectChanged:   "Tells every open page that an order moved. Core publish.",
 	pizza.SubjectLocation:  "A driver's position, once a second. Core publish.",
+	pizza.SubjectSpent:     "A guest spent money from the till. Every open page hears about it. Core publish.",
 	pizza.SubjectQuote:     "Asks the pricing service for a price. Request and reply.",
 	pizza.SubjectCourierQuote: "Pricing at checkout, or the kitchen when the pizza is ready, asks DoorTrash, Youber Eats " +
 		"and Postmeh at once and takes every quote that arrives. RequestMany to three queue groups.",
@@ -55,7 +56,9 @@ var storeNotes = []struct{ has, note string }{
 	{"LARAVEL_SESSIONS", "A visitor's session. Session store on JetStream KV."},
 	{"LARAVEL_FEATURES", "Who gets pineapple. Feature flags on JetStream KV."},
 	{"PIZZA_PRESENCE", "Which pages are open. A KV bucket whose keys expire."},
-	{".till.", "The day's takings. One cache value, updated with compare-and-swap."},
+	{".till.", "The day's takings, and the money that guests can spend. One cache value, updated with compare-and-swap, so two guests can't spend the same money."},
+	{".upgrade.", "An upgrade that a guest bought. A cache key that expires when the upgrade wears off."},
+	{".bought.", "Holds off a guest's next purchase for a minute. Cache add."},
 	{".stats.", "Deliveries and their times. Cache counters on JetStream KV."},
 	{".menu", "The menu. Cached on JetStream KV."},
 	{"queue-restart", "The queue worker checks whether to restart. Cache read."},

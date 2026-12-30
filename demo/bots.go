@@ -56,6 +56,10 @@ func SendBots(ctx context.Context) error {
 // calm key's Add succeeds for one runner only, so two rushes never overlap.
 // The calm lasts the rush plus two to five quiet minutes.
 func StartRush(ctx context.Context) error {
+	// A guest can buy a rush, and a new one would replace it.
+	if on, err := InRush(ctx); err != nil || on {
+		return err
+	}
 	calm := rushFor + 2*time.Minute + rand.N(3*time.Minute)
 	started, err := cache.Add(ctx, calmKey, true, calm)
 	if err != nil || !started {

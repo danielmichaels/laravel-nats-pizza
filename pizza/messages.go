@@ -12,6 +12,7 @@ const (
 	SubjectLocation  = "pizza.drivers.location"
 	SubjectQuote     = "pizza.pricing.quote"
 	SubjectRefused   = "pizza.couriers.{courier}.refused"
+	SubjectSpent     = "pizza.till.spent"
 )
 
 // EventsSubjects are the subjects that the events stream stores.

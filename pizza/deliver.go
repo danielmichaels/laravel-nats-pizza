@@ -37,10 +37,23 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err != nil {
 		return err
 	}
-	if err := run.Do("start baking", d.set(models.Baking, db.Values{"cook_name": cook})); err != nil {
+	// The step saves the baking time, so an oven that heats up or cools down
+	// later doesn't change a pizza that is already in it.
+	bake, err := run.Step("start baking", func(ctx context.Context) (int64, error) {
+		seconds := int64(BakeFor / time.Second)
+		hot, err := isRunning(ctx, HotOven)
+		if err != nil {
+			return 0, err
+		}
+		if hot {
+			seconds = int64(HotBakeFor / time.Second)
+		}
+		return seconds, setStatus(ctx, d.OrderID, models.Baking, db.Values{"cook_name": cook, "bake_seconds": seconds})
+	})
+	if err != nil {
 		return err
 	}
-	if err := run.Sleep(BakeFor, workflow.Named("bake")); err != nil {
+	if err := run.Sleep(time.Duration(bake)*time.Second, workflow.Named("bake")); err != nil {
 		return err
 	}
 	if err := run.Do("take it out of the oven", d.set(models.Ready, db.Values{})); err != nil {
@@ -53,9 +66,23 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err := run.Do("hand it to the courier", d.set(models.Ready, db.Values{"courier": booking.Courier, "courier_cents": booking.Cents})); err != nil {
 		return err
 	}
-	driver, err := run.WaitFor(DriverToken(d.OrderID))
-	if err != nil {
-		return err
+	driver := ""
+	if booking.Courier == OwnVan {
+		driver, err = run.Step("look for a hired van driver", func(ctx context.Context) (string, error) {
+			hired, err := isRunning(ctx, HiredVan)
+			if err != nil || !hired {
+				return "", err
+			}
+			return VanDriver, nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if driver == "" {
+		if driver, err = run.WaitFor(DriverToken(d.OrderID)); err != nil {
+			return err
+		}
 	}
 	if err := run.Do("hand it to the driver", d.set(models.Delivering, db.Values{"driver_name": driver})); err != nil {
 		return err
@@ -110,7 +137,8 @@ func locationAt(order models.Order, now time.Time) Location {
 
 // bookCourier books the cheapest courier when the pizza is ready. While
 // every fleet is full, the run sleeps and asks again. After CourierTries the
-// store's own van takes the order.
+// store's own van takes the order, or at once while the store pays for a
+// van driver.
 func (d Deliver) bookCourier(run *workflow.Run) (Booking, error) {
 	for try := 1; try <= CourierTries; try++ {
 		b, err := run.Step(fmt.Sprintf("book a courier, try %d", try), func(ctx context.Context) (Booking, error) {
@@ -120,7 +148,18 @@ func (d Deliver) bookCourier(run *workflow.Run) (Booking, error) {
 			}
 			b, err := BookCheapest(ctx, d.OrderID, int(order.House))
 			if err != nil {
+				// The courier may still hold a driver, so the van must not go too.
 				slog.WarnContext(ctx, "no courier booked", "order_id", d.OrderID, "error", err)
+				return b, nil
+			}
+			if b.Courier == "" {
+				hired, err := isRunning(ctx, HiredVan)
+				if err != nil {
+					return Booking{}, err
+				}
+				if hired {
+					b.Courier = OwnVan
+				}
 			}
 			return b, nil
 		})

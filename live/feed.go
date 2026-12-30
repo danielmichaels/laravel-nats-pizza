@@ -47,6 +47,8 @@ type update struct {
 	changes          func() (presencePatch, error)
 	changed          map[int64]string
 	rejected         map[string]bool
+	// bought is the upgrade that a guest just bought.
+	bought *pizza.Purchase
 }
 
 type presencePatch struct {
@@ -195,6 +197,7 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 	mapDirty, rushDirty := false, true
 	changed := make(map[int64]string)
 	var rejected map[string]bool
+	var bought *pizza.Purchase
 	count := 0
 	var ticks int64
 	var wire wireFeed
@@ -240,6 +243,11 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 						mapDirty = true
 					}
 				}
+			case pizza.SubjectSpent:
+				var p pizza.Purchase
+				if json.Unmarshal(m.Data, &p) == nil {
+					bought = &p
+				}
 			case pizza.SubjectLocation:
 				var l pizza.Location
 				if json.Unmarshal(m.Data, &l) == nil && l.House >= 0 {
@@ -265,10 +273,10 @@ func (b *broadcast) run(ctx context.Context, sub *nats.Subscription, msgs <-chan
 				}
 				rows = rows[:0]
 			}
-			if len(changed) > 0 {
+			if len(changed) > 0 || bought != nil {
 				boards.invalidate()
-				b.send(batch{tick: &update{cars: carPatch, changed: changed}})
-				changed = make(map[int64]string)
+				b.send(batch{tick: &update{cars: carPatch, changed: changed, bought: bought}})
+				changed, bought = make(map[int64]string), nil
 			}
 		case <-second.C:
 			ticks++

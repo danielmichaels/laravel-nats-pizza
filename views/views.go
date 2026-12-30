@@ -177,6 +177,14 @@ func initials(name string) string {
 
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
+func dollars(cents int64) string {
+	s := strconv.FormatInt(cents/100, 10)
+	if len(s) > 3 {
+		s = s[:len(s)-3] + "," + s[len(s)-3:]
+	}
+	return "$" + s
+}
+
 // signedMoney shows a gain with + and a loss with a real minus.
 func signedMoney(cents int64) string {
 	if cents < 0 {
@@ -193,6 +201,28 @@ type CourierRow struct {
 	Fleet      int
 	Totals     pizza.CourierTotals
 	TurnedDown int64
+}
+
+// UpgradeRow is an upgrade on the board. Until is when it can be bought
+// again, and By is who bought it. A scheduled rush holds off the flash sale
+// without a buyer.
+type UpgradeRow struct {
+	pizza.Upgrade
+	By    string
+	Until time.Time
+}
+
+func (u UpgradeRow) on() bool { return time.Now().Before(u.Until) }
+
+// TillKey changes when the till panel must be drawn again.
+func (b Board) TillKey() string {
+	key := strconv.FormatInt(b.Till.Balance, 10)
+	for _, u := range b.Upgrades {
+		if u.on() {
+			key += " " + u.Slug + millis(u.Until)
+		}
+	}
+	return key
 }
 
 func (c CourierRow) averageFee() string {
@@ -242,6 +272,7 @@ type Board struct {
 	Delivered int64
 	Average   time.Duration
 	Till      pizza.Till
+	Upgrades  []UpgradeRow
 	Lanes     []Lane
 	Recent    []models.Order
 	Couriers  []CourierRow
@@ -347,14 +378,23 @@ var limits = map[string]time.Duration{
 	models.Ready: demo.BotAfter, models.Delivering: pizza.DriveFor,
 }
 
-func deadline(o models.Order) time.Time { return o.UpdatedAt.Add(limits[o.Status]) }
+// limitOf is how long the order can stay in its status. A hotter oven bakes
+// faster.
+func limitOf(o models.Order) time.Duration {
+	if o.Status == models.Baking && o.BakeSeconds > 0 {
+		return time.Duration(o.BakeSeconds) * time.Second
+	}
+	return limits[o.Status]
+}
+
+func deadline(o models.Order) time.Time { return o.UpdatedAt.Add(limitOf(o)) }
 
 func millis(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
 
 // progress is how far the order is through its current status, from 0 to
 // 1. A wait reaches 1 when a bot takes over.
 func progress(o models.Order) float64 {
-	limit := limits[o.Status]
+	limit := limitOf(o)
 	if limit == 0 {
 		return 0
 	}

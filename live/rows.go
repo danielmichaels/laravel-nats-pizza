@@ -75,21 +75,25 @@ type card struct {
 type storeState struct {
 	lanes  [][]card
 	totals storeTotals
+	till   string
 }
 
 type storeTotals struct {
-	open             int
-	delivered, taken int64
-	average          time.Duration
+	open      int
+	delivered int64
+	average   time.Duration
 }
 
 func (v *viewer) storeChanges(r *web.Request, b views.Board, send func(web.Event) error, patch func(templ.Component) error) error {
 	lanes := b.ForGuest(v.guestID)
 	old := v.store
-	next := storeState{lanes: make([][]card, len(lanes)), totals: storeTotals{b.Open, b.Delivered, b.Till.Total(), b.Average}}
+	next := storeState{lanes: make([][]card, len(lanes)), totals: storeTotals{b.Open, b.Delivered, b.Average}, till: b.TillKey()}
 	var morph []templ.Component
 	if old.totals != next.totals {
 		morph = append(morph, b.Totals())
+	}
+	if old.till != next.till {
+		morph = append(morph, views.TillPanel(b))
 	}
 	for i, lane := range lanes {
 		keys := make([]card, len(lane.Orders))

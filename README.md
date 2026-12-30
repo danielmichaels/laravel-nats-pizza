@@ -17,6 +17,7 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Which services are running, on the Stats page | NATS service discovery: each service with a `Version` answers `$SRV.STATS` |
 | Live driver position on the map | Core NATS publish (`pizza.drivers.location`) |
 | The order and its message are saved together | Transactional outbox |
+| Guests spend the till on upgrades, and two of them can't spend the same money | Compare-and-swap on one cache value, and an upgrade as a cache key with a TTL (`pizza.upgrade.hot-oven`) |
 | The menu | Cache (`cache.Remember`) on JetStream KV |
 | Your guest name | Sessions on JetStream KV |
 | Half the guests can't see the Hawaiian | Feature flag on JetStream KV |
@@ -26,6 +27,18 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Courier refusals, on the Stats page | `Event` turns a NATS message (`pizza.couriers.<courier>.refused`) into a Laravel event for a listener |
 | Who is online, on the Stats page | A KV bucket with a TTL, and a watcher |
 | The log of order changes | Live queue group subscription with set concurrency |
+
+## Spend the till
+
+Every order pays into one till, which holds up to $3,000. Any guest can spend it on an upgrade for the whole store, once a minute:
+
+| Upgrade | Price | Effect | Lasts |
+| --- | --- | --- | --- |
+| Hotter oven | $500 | New pizzas bake in 10 seconds, not 20 | 3 minutes |
+| Van driver | $1,000 | When every courier is full, the store's van leaves at once | 5 minutes |
+| Flash sale | $2,000 | A rush starts now | 2 minutes |
+
+`Buy` in `pizza/till.go` adds the upgrade's cache key first, so only one guest can start it, and then takes the money. If the till is short, it removes the key again. A purchase is announced to every open page on `pizza.till.spent`.
 
 ## Where the code is
 

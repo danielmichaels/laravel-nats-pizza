@@ -83,7 +83,7 @@ templ MessagePath(o models.Order, run workflow.RunInfo, found bool) {
 						@sourceButton("couriers", "Request many · Core NATS", "courier booking")
 						<div class="mono">{ pizza.SubjectCourierQuote }</div>
 						if o.Courier == pizza.OwnVan {
-							Every courier stayed full, so our own van took it.
+							Every courier was full, so our own van took it.
 						} else if o.Courier != "" {
 							{ pizza.CourierName(o.Courier) } was cheapest at { money(o.CourierCents) }. The kitchen booked one of its drivers.
 						} else {

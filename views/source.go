@@ -47,6 +47,8 @@ var examples = []struct {
 	{"till", "Add the sale to the till", []excerpt{
 		{"pizza/listen.go", "func ring(", "\n}"},
 		{"pizza/listen.go", "func countOnce[", "\n}"},
+		{"pizza/till.go", "func Buy(", "\n}"},
+		{"pizza/till.go", "func spend(", "\n}"},
 	}},
 	{"workflow", "Run the delivery workflow", []excerpt{
 		{"pizza/deliver.go", "type Deliver struct", "\n}"},

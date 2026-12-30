@@ -32,6 +32,7 @@ type Order struct {
 	Courier      string     `json:"courier" db:",default"`
 	CourierCents int64      `json:"courier_cents" db:",default"`
 	Rating       int64      `json:"rating" db:",default"`
+	BakeSeconds  int64      `json:"bake_seconds" db:",default"`
 	RunID        string     `json:"run_id" db:",default"`
 	ReceiptAt    *time.Time `json:"receipt_at"`
 	ReceiptText  *string    `json:"-"`

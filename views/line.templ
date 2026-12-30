@@ -21,6 +21,7 @@ templ LinePage(menu []pizza.Pizza, b Board) {
 			Order a pizza, then cook it and drive it yourself, or let the bots do it.
 			@seasonHint(pizza.SeasonAt(time.Now()))
 		</p>
+		@TillPanel(b)
 		<div class="line">
 			@menuColumn(menu)
 			@LineLive(b)
@@ -173,13 +174,52 @@ templ totals(b Board) {
 		<span><b>{ strconv.Itoa(b.Open) }</b> <small>open</small></span>
 		<span><b>{ strconv.FormatInt(b.Delivered, 10) }</b> <small>delivered</small></span>
 		<span><b>{ average(b) }</b> <small>average</small></span>
-		<span><b>{ money(b.Till.Total()) }</b> <small>taken</small></span>
 	</span>
 }
 
 templ StoreLive(b Board) {
 	@b.Totals()
+	@TillPanel(b)
 	@LineLive(b)
+}
+
+// TillPanel is the store's shared money and what any guest can buy with it.
+templ TillPanel(b Board) {
+	<section id="till" class="till" aria-labelledby="till-title">
+		<div class="purse">
+			<h2 id="till-title">In the till</h2>
+			<p><b>{ dollars(b.Till.Balance) }</b> <span class="soft small">of { dollars(pizza.TillMax) }</span></p>
+			<div class="bar"><i style={ fmt.Sprintf("width: %d%%", b.Till.Balance*100/pizza.TillMax) }></i></div>
+			<p class="soft small">Every order pays in. Anyone can spend it.</p>
+		</div>
+		for _, u := range b.Upgrades {
+			<form id={ "buy-" + u.Slug } class={ "upgrade", templ.KV("on", u.on() && u.By != "") } method="post" action={ templ.SafeURL("/upgrades/" + u.Slug) } { stay()... }>
+				@CSRFField(ctx)
+				<h3>{ u.Name }</h3>
+				<p class="soft small">{ u.Effect }</p>
+				if u.on() {
+					<p class="running">
+						if u.By != "" {
+							<b>On</b>
+						} else {
+							Rush on
+						}
+						{ " for " }
+						@countdown(u.Until)
+						if u.By != "" {
+							<span class="soft small">Bought by { u.By }</span>
+						} else {
+							<span class="soft small">Buy one when it ends</span>
+						}
+					</p>
+				} else if b.Till.Balance < u.Cents {
+					<button class="act" disabled>{ dollars(u.Cents) } <small><span class="dot">· </span>{ dollars(u.Cents - b.Till.Balance + 99) } to go</small></button>
+				} else {
+					<button class="act" aria-label={ "Buy " + u.Name + " for " + dollars(u.Cents) }>Buy for { dollars(u.Cents) }</button>
+				}
+			</form>
+		}
+	</section>
 }
 
 templ Map(cars []Car) {
