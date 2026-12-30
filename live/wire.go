@@ -231,7 +231,7 @@ func wireRow(m *nats.Msg) (views.WireMsg, bool) {
 
 func kindOf(s string) string {
 	switch {
-	case s == pizza.SubjectPlaced, s == pizza.SubjectDelivered:
+	case s == pizza.SubjectPlaced, s == pizza.SubjectDelivered, s == pizza.SubjectTips:
 		return "durable"
 	case asksStore(s), isDiscovery(s):
 		return "request"

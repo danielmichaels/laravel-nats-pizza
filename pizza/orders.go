@@ -273,12 +273,12 @@ func DeliveryFee(house int) int64 {
 	return 250 + int64(math.Round(length/10))*10
 }
 
-func KitchenToken(id int64) workflow.Token[string] {
-	return workflow.Token[string](fmt.Sprintf("orders.%d.kitchen", id))
+func KitchenToken(id int64) workflow.Token[Worker] {
+	return workflow.Token[Worker](fmt.Sprintf("orders.%d.kitchen", id))
 }
 
-func DriverToken(id int64) workflow.Token[string] {
-	return workflow.Token[string](fmt.Sprintf("orders.%d.driver", id))
+func DriverToken(id int64) workflow.Token[Worker] {
+	return workflow.Token[Worker](fmt.Sprintf("orders.%d.driver", id))
 }
 
 func RatingToken(id int64) workflow.Token[int64] {

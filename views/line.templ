@@ -23,7 +23,10 @@ templ LinePage(menu []pizza.Pizza, b Board) {
 		</p>
 		@TillPanel(b)
 		<div class="line">
-			@menuColumn(menu)
+			<div class="side">
+				@menuColumn(menu)
+				@Leaderboard(b.Scores)
+			</div>
 			@LineLive(b)
 		</div>
 	}
@@ -180,7 +183,41 @@ templ totals(b Board) {
 templ StoreLive(b Board) {
 	@b.Totals()
 	@TillPanel(b)
+	@Leaderboard(b.Scores)
 	@LineLive(b)
+}
+
+// Leaderboard shows the day's best tips, and the viewer's own place when it
+// is further down.
+templ Leaderboard(scores []pizza.Score) {
+	{{ me := guest(ctx).ID }}
+	<section id="leaders" class="leaders" aria-labelledby="leaders-title">
+		<h2 id="leaders-title" class="col">Top tips today</h2>
+		if len(scores) == 0 {
+			<p class="none">No tips yet. Cook or drive someone else's order to earn the first one.</p>
+		} else {
+			<ol>
+				for i, s := range scores {
+					if i < pizza.LeadersShown || s.GuestID == me {
+						<li value={ strconv.Itoa(i + 1) } class={ templ.KV("mine", s.GuestID == me) }>
+							<span class="rank">{ strconv.Itoa(i + 1) }</span>
+							<span class="who">
+								{ s.Name }
+								if s.GuestID == me {
+									<span class="you-badge">you</span>
+								}
+							</span>
+							<b>{ money(s.Cents) }</b>
+						</li>
+					}
+				}
+			</ol>
+		}
+		<details class="help soft" data-preserve-attr="open">
+			<summary>How tips work</summary>
+			<p>Cook or drive someone else's order. You get { dollars(pizza.BaseTip) } when it arrives, and up to { dollars(pizza.SpeedTip) } more for a fast claim. Four stars add $1, and five stars add $2. A rush doubles it all.</p>
+		</details>
+	</section>
 }
 
 // TillPanel is the store's shared money and what any guest can buy with it.

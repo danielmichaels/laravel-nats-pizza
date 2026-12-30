@@ -13,10 +13,12 @@ const (
 	SubjectQuote     = "pizza.pricing.quote"
 	SubjectRefused   = "pizza.couriers.{courier}.refused"
 	SubjectSpent     = "pizza.till.spent"
+	SubjectTips      = "pizza.tips.earned"
+	SubjectPaid      = "pizza.tips.paid"
 )
 
 // EventsSubjects are the subjects that the events stream stores.
-var EventsSubjects = []string{SubjectPlaced, SubjectDelivered}
+var EventsSubjects = []string{SubjectPlaced, SubjectDelivered, SubjectTips}
 
 // OrderPlaced is stored, so the receipt printer gets it even when it is
 // down. The outbox commits it with the order. The order ID can name the
@@ -49,6 +51,34 @@ type OrderDelivered struct {
 func (OrderDelivered) PublishDurableOn() string { return SubjectDelivered }
 
 func (e OrderDelivered) MessageID() string { return fmt.Sprintf("order-delivered-%d", e.OrderID) }
+
+// An order pays tips at the door, and again when its customer gives four or
+// five stars.
+const (
+	TipsForDelivery = "delivery"
+	TipsForRating   = "rating"
+)
+
+// TipsEarned is stored, because a lost tip would leave a guest short. The
+// tips subscriber saves them, then publishes the same event on SubjectPaid
+// for the open pages.
+type TipsEarned struct {
+	OrderID int64  `json:"order_id"`
+	For     string `json:"for"`
+	Tips    []Tip  `json:"tips"`
+}
+
+// Tip is one worker's share. Job is "cook" or "driver".
+type Tip struct {
+	Job     string `json:"job"`
+	GuestID string `json:"guest_id"`
+	Name    string `json:"name"`
+	Cents   int64  `json:"cents"`
+}
+
+func (TipsEarned) PublishDurableOn() string { return SubjectTips }
+
+func (e TipsEarned) MessageID() string { return fmt.Sprintf("tips-%d-%s", e.OrderID, e.For) }
 
 // OrderChanged tells open pages that an order moved. A page that misses it
 // catches up on its next refresh, so a core publish is enough.

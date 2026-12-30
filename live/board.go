@@ -33,6 +33,10 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 	if err != nil {
 		return views.Board{}, err
 	}
+	scores, err := pizza.Scores(ctx)
+	if err != nil {
+		return views.Board{}, err
+	}
 	upgrades, err := upgradeRows(ctx)
 	if err != nil {
 		return views.Board{}, err
@@ -41,7 +45,7 @@ func loadBoard(ctx context.Context) (views.Board, error) {
 	if err != nil {
 		return views.Board{}, err
 	}
-	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Upgrades: upgrades, Recent: recent, Couriers: couriers, Lanes: []views.Lane{
+	b := views.Board{Open: len(open), Delivered: delivered, Average: avg, Till: till, Upgrades: upgrades, Scores: scores, Recent: recent, Couriers: couriers, Lanes: []views.Lane{
 		{Stage: models.Waiting, Title: "Kitchen", Empty: "No tickets right now."},
 		{Stage: models.Baking, Title: "Oven", Empty: "The oven is empty."},
 		{Stage: models.Ready, Title: "Ready", Empty: "Nothing to deliver yet."},

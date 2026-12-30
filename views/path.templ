@@ -113,6 +113,13 @@ templ MessagePath(o models.Order, run workflow.RunInfo, found bool) {
 						The stats subscriber updates the delivery count and time.
 					</div>
 				</div>
+				<div class={ "path-next", templ.KV("future", o.Status != models.Delivered) }>
+					<div class="hop k-durable">
+						@sourceButton("tips", "Event · JetStream", "tips event")
+						<div class="mono">{ pizza.SubjectTips }</div>
+						When a guest cooked or drove, a durable subscriber saves their tips.
+					</div>
+				</div>
 			</div>
 		</div>
 	</section>

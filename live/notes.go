@@ -17,6 +17,8 @@ var subjectNotes = map[string]string{
 	pizza.SubjectChanged:   "Tells every open page that an order moved. Core publish.",
 	pizza.SubjectLocation:  "A driver's position, once a second. Core publish.",
 	pizza.SubjectSpent:     "A guest spent money from the till. Every open page hears about it. Core publish.",
+	pizza.SubjectTips:      "Tips for a guest who cooked or drove. Saved in the same transaction as the delivery or the rating. Durable subscription.",
+	pizza.SubjectPaid:      "The tips are in the database, so every open leaderboard updates. Core publish.",
 	pizza.SubjectQuote:     "Asks the pricing service for a price. Request and reply.",
 	pizza.SubjectCourierQuote: "Pricing at checkout, or the kitchen when the pizza is ready, asks DoorTrash, Youber Eats " +
 		"and Postmeh at once and takes every quote that arrives. RequestMany to three queue groups.",

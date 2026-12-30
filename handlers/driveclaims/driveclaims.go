@@ -15,12 +15,16 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	claimed, err := pizza.Claim(r, pizza.DriverToken(order.ID), pizza.GuestOf(r).Name)
+	worker, err := pizza.TippedWorker(r, pizza.GuestOf(r), order)
+	if err != nil {
+		return web.Fail(err)
+	}
+	claimed, err := pizza.Claim(r, pizza.DriverToken(order.ID), worker)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if !claimed {
 		return web.Invalid("order", fmt.Sprintf("Someone else took order #%d.", order.ID))
 	}
-	return web.Back().With("status", fmt.Sprintf("It's yours. Order #%d leaves now.", order.ID))
+	return web.Back().With("status", fmt.Sprintf("It's yours. Order #%d leaves now. %s", order.ID, worker.Note()))
 }

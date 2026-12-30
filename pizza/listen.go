@@ -27,6 +27,7 @@ var StoreService = laravelnats.Service{Name: "store", Subscriptions: []laravelna
 	laravelnats.Subscribe(SubjectPlaced, queueReceipt).Durable(ReceiptsConsumer),
 	laravelnats.Subscribe(SubjectDelivered, countDelivery).Durable("stats"),
 	laravelnats.Subscribe(SubjectPlaced, ring).Durable("till"),
+	laravelnats.Subscribe(SubjectTips, payTips).Durable("tips"),
 	laravelnats.Subscribe(SubjectChanged, logChange).Queue("order-log").Concurrency(4),
 	laravelnats.Event[CourierRefused](SubjectRefused).Queue("refusals"),
 }}
@@ -77,7 +78,6 @@ func (j PrintReceipt) Handle(ctx context.Context) error {
 	if err != nil || o.ReceiptText != nil {
 		return err
 	}
-	amount := func(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 	text := fmt.Sprintf("1 × %s   %s\nBusy kitchen surcharge   %s\nDelivery   %s\n\nTotal   %s", o.PizzaName, amount(o.PizzaCents), amount(o.SurchargeCents), amount(o.DeliveryCents), amount(o.Cents))
 	_, err = db.Table("orders").WhereEq("id", j.OrderID).WhereNull("receipt_text").Update(ctx, db.Values{
 		"receipt_at": date.Now(ctx), "receipt_text": text, "receipt_event_seq": j.EventSeq, "receipt_delivery": j.Delivery,

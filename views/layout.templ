@@ -78,7 +78,7 @@ templ nav(p Page) {
 		if p.Totals != nil {
 			@p.Totals
 		}
-		<span class="me" title="Your guest name"><i aria-hidden="true">{ initials(guest(ctx).Name) }</i>{ guest(ctx).Name }</span>
+		<span class="me" title="Your guest name"><i aria-hidden="true">{ initials(guest(ctx).Name) }</i>{ guest(ctx).Name }<b style="display: none" data-show="$tips" data-text="$tips" title="Your tips today"></b></span>
 		<button type="button" class="icon theme">
 			<span class="to-dark"><span class="sr-only">Dark mode</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></span>
 			<span class="to-light"><span class="sr-only">Light mode</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span>
@@ -243,6 +243,7 @@ templ dock() {
 		aria-label="NATS wire and map"
 		data-signals:filter="'all'"
 		data-signals:paused="false"
+		data-signals:tips="''"
 		data-attr:data-filter="$filter"
 		data-attr:data-paused="$paused"
 		data-on:popstate__window="@get(location.href)"

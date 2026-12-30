@@ -73,6 +73,13 @@ var examples = []struct {
 		{"pizza/listen.go", "func countDelivery(", "\n}"},
 		{"pizza/listen.go", "func countOnce[", "\n}"},
 	}},
+	{"tips", "Pay the cook and the driver", []excerpt{
+		{"pizza/tips.go", "func TippedWorker(", "\n}"},
+		{"pizza/tips.go", "func earn(", "\n}"},
+		{"pizza/messages.go", "type TipsEarned struct", "\n}"},
+		{"pizza/tips.go", "func payTips(", "\n}"},
+		{"pizza/tips.go", "func Scores(", "\n}"},
+	}},
 }
 
 var sourceHTML = make(map[string]func() (string, error))

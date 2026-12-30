@@ -32,6 +32,18 @@ var All = []db.Migration{
 	{Name: "2026_12_30_000001_add_order_bake_seconds", Run: func(ctx context.Context) error {
 		return schema.Alter(ctx, "orders", func(table *schema.Blueprint) { table.Integer("bake_seconds").Default(0) })
 	}},
+	{Name: "2026_12_30_000002_create_tips_table", Run: func(ctx context.Context) error {
+		return schema.Create(ctx, "tips", func(table *schema.Blueprint) {
+			table.ID()
+			table.BigInteger("order_id")
+			table.String("job")
+			table.String("reason")
+			table.String("guest_id").Index()
+			table.String("guest_name")
+			table.Integer("cents")
+			table.Unique("order_id", "job", "reason")
+		})
+	}},
 }
 
 func createOrdersTable(ctx context.Context) error {

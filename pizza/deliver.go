@@ -25,7 +25,7 @@ const (
 
 // Deliver takes an order from the kitchen to the door. A sleep is a delayed
 // job on the NATS queue, and a wait holds no worker. The run stops at
-// WaitFor until Claim resumes it with the cook's or the driver's name.
+// WaitFor until Claim resumes it with the cook or the driver.
 type Deliver struct {
 	OrderID int64 `json:"order_id"`
 }
@@ -48,7 +48,7 @@ func (d Deliver) Handle(run *workflow.Run) error {
 		if hot {
 			seconds = int64(HotBakeFor / time.Second)
 		}
-		return seconds, setStatus(ctx, d.OrderID, models.Baking, db.Values{"cook_name": cook, "bake_seconds": seconds})
+		return seconds, setStatus(ctx, d.OrderID, models.Baking, db.Values{"cook_name": cook.Name, "bake_seconds": seconds})
 	})
 	if err != nil {
 		return err
@@ -66,31 +66,32 @@ func (d Deliver) Handle(run *workflow.Run) error {
 	if err := run.Do("hand it to the courier", d.set(models.Ready, db.Values{"courier": booking.Courier, "courier_cents": booking.Cents})); err != nil {
 		return err
 	}
-	driver := ""
+	var driver Worker
 	if booking.Courier == OwnVan {
-		driver, err = run.Step("look for a hired van driver", func(ctx context.Context) (string, error) {
+		driver, err = run.Step("look for a hired van driver", func(ctx context.Context) (Worker, error) {
 			hired, err := isRunning(ctx, HiredVan)
 			if err != nil || !hired {
-				return "", err
+				return Worker{}, err
 			}
-			return VanDriver, nil
+			return Worker{Name: VanDriver}, nil
 		})
 		if err != nil {
 			return err
 		}
 	}
-	if driver == "" {
+	if driver.Name == "" {
 		if driver, err = run.WaitFor(DriverToken(d.OrderID)); err != nil {
 			return err
 		}
 	}
-	if err := run.Do("hand it to the driver", d.set(models.Delivering, db.Values{"driver_name": driver})); err != nil {
+	if err := run.Do("hand it to the driver", d.set(models.Delivering, db.Values{"driver_name": driver.Name})); err != nil {
 		return err
 	}
 	if err := run.Sleep(DriveFor, workflow.Named("drive")); err != nil {
 		return err
 	}
-	if err := run.Do("hand it over", d.handOver(driver, booking.Courier)); err != nil {
+	workers := crew{cook, driver}
+	if err := run.Do("hand it over", d.handOver(workers, booking.Courier)); err != nil {
 		return err
 	}
 	rating, ok, err := run.WaitWithin(RatingToken(d.OrderID), RateWithin)
@@ -98,11 +99,16 @@ func (d Deliver) Handle(run *workflow.Run) error {
 		return err
 	}
 	return run.Do("save the rating", func(ctx context.Context) error {
-		_, err := db.Table("orders").WhereEq("id", d.OrderID).Update(ctx, db.Values{"rating": rating})
-		if err != nil {
-			return err
-		}
-		return event.Dispatch(ctx, OrderChanged{OrderID: d.OrderID, Status: models.Delivered})
+		return db.Transaction(ctx, func(ctx context.Context) error {
+			_, err := db.Table("orders").WhereEq("id", d.OrderID).Update(ctx, db.Values{"rating": rating})
+			if err != nil {
+				return err
+			}
+			if err := event.Dispatch(ctx, OrderChanged{OrderID: d.OrderID, Status: models.Delivered}); err != nil {
+				return err
+			}
+			return earn(ctx, d.OrderID, TipsForRating, workers.forRating(rating))
+		})
 	})
 }
 
@@ -176,7 +182,7 @@ func (d Deliver) bookCourier(run *workflow.Run) (Booking, error) {
 	return Booking{Courier: OwnVan}, nil
 }
 
-func (d Deliver) handOver(driver, courier string) func(ctx context.Context) error {
+func (d Deliver) handOver(workers crew, courier string) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		order, err := model.Find[models.Order](ctx, d.OrderID)
 		if err != nil {
@@ -187,8 +193,11 @@ func (d Deliver) handOver(driver, courier string) func(ctx context.Context) erro
 			if err := setStatus(ctx, d.OrderID, models.Delivered, db.Values{"delivered_at": now}); err != nil {
 				return err
 			}
+			if err := earn(ctx, d.OrderID, TipsForDelivery, workers.forDelivery()); err != nil {
+				return err
+			}
 			return event.Dispatch(ctx, OrderDelivered{
-				OrderID: d.OrderID, Driver: driver, Seconds: now.Sub(order.CreatedAt).Seconds(),
+				OrderID: d.OrderID, Driver: workers.driver.Name, Seconds: now.Sub(order.CreatedAt).Seconds(),
 				Courier: courier, CourierCents: order.CourierCents, GuestCents: order.DeliveryCents,
 			})
 		})

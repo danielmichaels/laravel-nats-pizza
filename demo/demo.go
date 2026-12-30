@@ -50,6 +50,7 @@ const overlapFor = time.Minute
 
 func Schedule(s *schedule.Schedule) {
 	s.Call("send bots", SendBots).EverySecond().OnOneRunner().WithoutOverlappingFor(overlapFor)
+	s.Call("bot ratings", RateOrders).EveryFiveSeconds().OnOneRunner().WithoutOverlappingFor(overlapFor)
 	s.Call("quiet store", QuietOrder).EveryTwentySeconds().OnOneRunner().WithoutOverlappingFor(overlapFor)
 	s.Call("start a rush", StartRush).EveryMinute().OnOneRunner()
 	s.Call("rush orders", RushOrder).EverySecond().OnOneRunner().WithoutOverlappingFor(overlapFor).When(InRush)

@@ -113,6 +113,9 @@ func Stream(r *web.Request, page string, orderID int64) *web.Response {
 			if err := checkOrder(); err != nil {
 				return err
 			}
+			if err := sendTips(r, g.ID, send); err != nil {
+				return err
+			}
 			v := viewer{page: page, orderID: orderID, guestID: g.ID, guestName: g.Name}
 			if page != "stats" {
 				if err := v.write(r, batch{tick: &update{}}, send, patch); err != nil {
@@ -224,6 +227,14 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 			}
 		}
 	}
+	if e, ok := u.paid[v.guestID]; ok {
+		if err := sendTips(r, v.guestID, send); err != nil {
+			return err
+		}
+		if err := patch(views.Flash(e.Note(v.guestID))); err != nil {
+			return err
+		}
+	}
 	if time.Since(v.last) < 5*time.Second && !v.refresh(u) {
 		return nil
 	}
@@ -315,7 +326,7 @@ func (v *viewer) write(r *web.Request, event batch, send func(web.Event) error, 
 func (v *viewer) refresh(u *update) bool {
 	switch v.page {
 	case "stats", "store":
-		return len(u.changed) > 0 || u.bought != nil || v.behind
+		return len(u.changed) > 0 || u.bought != nil || len(u.paid) > 0 || v.behind
 	case "run":
 		_, ok := u.changed[v.orderID]
 		return ok
@@ -327,6 +338,16 @@ func (v *viewer) refresh(u *update) bool {
 // announce the new one. Each stream names its build instead, and a page from
 // another build shows the update banner when its stream reconnects.
 var buildSignal = web.Event{Name: "datastar-patch-signals", Data: `signals {"build":"` + views.Build() + `"}`}
+
+// sendTips sets the total next to the guest's name. A signal survives a
+// navigation, which replaces the header.
+func sendTips(ctx context.Context, guestID string, send func(web.Event) error) error {
+	cents, err := pizza.TipsOf(ctx, guestID)
+	if err != nil {
+		return err
+	}
+	return send(web.Event{Name: "datastar-patch-signals", Data: `signals {"tips":"` + views.Tips(cents) + `"}`})
+}
 
 // patchEvent is a Datastar patch-elements event. Each line of the HTML
 // goes on its own elements data line.

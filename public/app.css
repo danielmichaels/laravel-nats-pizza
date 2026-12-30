@@ -56,6 +56,7 @@ code { padding: 1px 5px; border-radius: 4px; background: var(--raise); }
 .me { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 3px 12px 3px 3px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; color: var(--soft); white-space: nowrap; }
 .totals ~ .me { margin-left: 0; }
 .me i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--s-ready); color: #fff; font: normal 700 11px Gabarito, sans-serif; }
+.me b { color: var(--ink); font-weight: 650; }
 .to-light { display: none; }
 :root[data-theme="dark"] .to-light { display: inline; }
 :root[data-theme="dark"] .to-dark { display: none; }
@@ -129,6 +130,15 @@ main { padding: 20px 24px 80px; }
 .col span { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--card); color: var(--ink); font-size: 12px; line-height: 20px; text-align: center; }
 .menu { display: grid; gap: 2px; }
 .menu .col { padding-left: 0; }
+.side { display: grid; gap: 18px; align-content: start; }
+.leaders { display: grid; gap: 6px; }
+.leaders .col { padding-left: 0; margin: 0; }
+.leaders ol { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.leaders li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; padding: 4px 8px; border-radius: 8px; font-size: 14px; }
+.leaders li.mine { background: var(--card); box-shadow: 0 1px 2px var(--shade); }
+.leaders .rank { color: var(--faint); }
+.leaders .who { overflow-wrap: anywhere; line-height: 1.35; }
+.leaders li b { font-weight: 600; }
 .dish { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border-radius: 10px; line-height: 1.15; }
 .dish:hover { background: var(--raise); }
 .dish span { flex: 1; font-weight: 500; }
@@ -348,6 +358,8 @@ tr.failed, tr.cancelled { --st: var(--red); }
     main { padding-inline: 16px; }
     .line { grid-template-columns: minmax(0, 1fr); }
     .lane { min-height: 0; }
+    .side { display: contents; }
+    .leaders { order: 1; }
     .till { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .upgrade { grid-template: "name buy" auto "effect buy" auto / minmax(0, 1fr) 128px; gap: 0 12px; align-items: center; padding: 10px 12px; }
     .upgrade > .soft { grid-area: effect; }

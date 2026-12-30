@@ -18,6 +18,7 @@ The store is open to anyone. There are no accounts and no free text: each visito
 | Live driver position on the map | Core NATS publish (`pizza.drivers.location`) |
 | The order and its message are saved together | Transactional outbox |
 | Guests spend the till on upgrades, and two of them can't spend the same money | Compare-and-swap on one cache value, and an upgrade as a cache key with a TTL (`pizza.upgrade.hot-oven`) |
+| Guests earn tips, and the leaderboard updates on every open page | A stored event sent through the outbox (`pizza.tips.earned`), a durable subscription that saves each tip once, and a live message (`pizza.tips.paid`) |
 | The menu | Cache (`cache.Remember`) on JetStream KV |
 | Your guest name | Sessions on JetStream KV |
 | Half the guests can't see the Hawaiian | Feature flag on JetStream KV |
@@ -40,6 +41,19 @@ Every order pays into one till, which holds up to $3,000. Any guest can spend it
 
 `Buy` in `pizza/till.go` adds the upgrade's cache key first, so only one guest can start it, and then takes the money. If the till is short, it removes the key again. A purchase is announced to every open page on `pizza.till.spent`.
 
+## Earn tips
+
+Cook or drive someone else's order, and you get a tip when it arrives. The day's best ten guests are on the leaderboard under the menu.
+
+| Part of the tip | Amount |
+| --- | --- |
+| The order arrives | $1 for the cook and $1 for the driver |
+| You claimed it fast | Up to $2 more. It shrinks to nothing over 30 seconds, when a bot takes the order |
+| The customer's rating | $1 more for four stars, $2 more for five |
+| You claimed it during a rush | Everything doubles |
+
+Bots earn nothing, and nobody earns a tip on their own order. Bot customers leave ratings too: five stars within 38 seconds, four within 45, three within 60, two within 90, and one after that. A hotter oven saves 10 of those seconds. The tips are in `pizza/tips.go`. They live in the database, with a unique index on the order, the job and the reason, so a message that arrives twice pays once, however late it is.
+
 ## Where the code is
 
 | Directory | What it holds |
@@ -59,7 +73,7 @@ Ask what happens if nobody is listening when the message is sent.
 | If a missed message | Use | In the store |
 | --- | --- | --- |
 | Doesn't matter, because a newer one replaces it | A live message: `Publish`, or `PublishOn` on a Laravel event | Driver positions, order changes |
-| Loses work that must happen | A stored message: `PublishDurableOn` or `PublishDurable`, with a `Durable` subscription | `OrderPlaced` prints the receipt, `OrderDelivered` frees the driver |
+| Loses work that must happen | A stored message: `PublishDurableOn` or `PublishDurable`, with a `Durable` subscription | `OrderPlaced` prints the receipt, `OrderDelivered` frees the driver, `TipsEarned` pays the crew |
 | Leaves the caller without an answer it needs now | A request with a deadline and a fallback | Price quotes, courier bookings |
 
 **Add the outbox when a message describes a database change.** The order, its messages and its workflow commit together, so a crash can't save an order that nobody hears about. The outbox applies to live and stored messages alike.
@@ -85,7 +99,7 @@ To remove the simulation, delete `demo/` and the two `demo` calls in `bootstrap/
 | `demo.Configure` limits the queue and session streams, which drop the oldest entries when full | Leave them unset, and limit the storage of the NATS account |
 | The couriers in `demo/couriers.go` play other companies, but share the store's binary, cache and NATS account | Give another company its own app and [NATS account](https://github.com/danielmichaels/laravel-nats/blob/v0.11.2/docs/production.md#protect-request-and-reply-subjects), and share only subjects and JSON |
 | The web server subscribes to `>` to show the NATS wire | Grant each process only the subjects it needs. A `>` subscriber also makes a request to an offline service time out, where NATS would otherwise fail it at once |
-| The till and delivery totals live in the cache | Count them in the database, with a unique order ID |
+| The till and delivery totals live in the cache | Count them in the database, with a unique order ID, as `payTips` does |
 | The receipt printer jams on purpose, and bots order, cook and drive | Leave out `demo/`. An order then waits until a person claims it |
 
 ## How it works

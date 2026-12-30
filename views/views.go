@@ -177,6 +177,14 @@ func initials(name string) string {
 
 func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
+// Tips is the guest's total in the header. It is empty before their first tip.
+func Tips(cents int64) string {
+	if cents == 0 {
+		return ""
+	}
+	return money(cents)
+}
+
 func dollars(cents int64) string {
 	s := strconv.FormatInt(cents/100, 10)
 	if len(s) > 3 {
@@ -273,6 +281,7 @@ type Board struct {
 	Average   time.Duration
 	Till      pizza.Till
 	Upgrades  []UpgradeRow
+	Scores    []pizza.Score
 	Lanes     []Lane
 	Recent    []models.Order
 	Couriers  []CourierRow

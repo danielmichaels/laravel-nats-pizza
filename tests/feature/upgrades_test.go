@@ -46,7 +46,7 @@ func TestUpgradesSpeedUpTheOvenAndSendTheVanAtOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			run := workflowtest.Start(store, pizza.Deliver{OrderID: order.ID})
-			run.Resume(pizza.KitchenToken(order.ID), "Cook").AssertSleeping()
+			run.Resume(pizza.KitchenToken(order.ID), pizza.Worker{Name: "Cook"}).AssertSleeping()
 			store.Travel(time.Duration(test.bake) * time.Second)
 			run.Advance()
 

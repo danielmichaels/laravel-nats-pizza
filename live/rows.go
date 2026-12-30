@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/danielmichaels/laravel-nats-pizza/models"
+	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
 
@@ -76,6 +77,7 @@ type storeState struct {
 	lanes  [][]card
 	totals storeTotals
 	till   string
+	scores []pizza.Score
 }
 
 type storeTotals struct {
@@ -87,13 +89,16 @@ type storeTotals struct {
 func (v *viewer) storeChanges(r *web.Request, b views.Board, send func(web.Event) error, patch func(templ.Component) error) error {
 	lanes := b.ForGuest(v.guestID)
 	old := v.store
-	next := storeState{lanes: make([][]card, len(lanes)), totals: storeTotals{b.Open, b.Delivered, b.Average}, till: b.TillKey()}
+	next := storeState{lanes: make([][]card, len(lanes)), totals: storeTotals{b.Open, b.Delivered, b.Average}, till: b.TillKey(), scores: b.Scores}
 	var morph []templ.Component
 	if old.totals != next.totals {
 		morph = append(morph, b.Totals())
 	}
 	if old.till != next.till {
 		morph = append(morph, views.TillPanel(b))
+	}
+	if !slices.Equal(old.scores, next.scores) {
+		morph = append(morph, views.Leaderboard(b.Scores))
 	}
 	for i, lane := range lanes {
 		keys := make([]card, len(lane.Orders))
