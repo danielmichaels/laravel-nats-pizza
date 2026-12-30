@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"go.laravel.com/schedule"
@@ -43,11 +44,15 @@ func Configure(cfg *laravelnats.Config) {
 	cfg.FeaturesStream.Discard = jetstream.DiscardOld
 }
 
+// A lock that is not released stops its task until the lock expires. The
+// default is 24 hours, so one failed release would stop the bots for a day.
+const overlapFor = time.Minute
+
 func Schedule(s *schedule.Schedule) {
-	s.Call("send bots", SendBots).EverySecond().OnOneRunner().WithoutOverlapping()
-	s.Call("quiet store", QuietOrder).EveryTwentySeconds().OnOneRunner().WithoutOverlapping()
+	s.Call("send bots", SendBots).EverySecond().OnOneRunner().WithoutOverlappingFor(overlapFor)
+	s.Call("quiet store", QuietOrder).EveryTwentySeconds().OnOneRunner().WithoutOverlappingFor(overlapFor)
 	s.Call("start a rush", StartRush).EveryMinute().OnOneRunner()
-	s.Call("rush orders", RushOrder).EverySecond().OnOneRunner().WithoutOverlapping().When(InRush)
+	s.Call("rush orders", RushOrder).EverySecond().OnOneRunner().WithoutOverlappingFor(overlapFor).When(InRush)
 	// Fly restarts the machine, and start.sh opens an empty store.
 	s.Call("nightly reset", func(ctx context.Context) error {
 		slog.InfoContext(ctx, "closing the store for the nightly reset")
