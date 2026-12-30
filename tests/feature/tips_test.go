@@ -2,11 +2,15 @@ package feature_test
 
 import (
 	"context"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/model"
+	"go.laravel.com/session"
+	"go.laravel.com/web"
 	"go.laravel.com/workflowtest"
 
 	laravelnats "github.com/danielmichaels/laravel-nats"
@@ -15,6 +19,7 @@ import (
 	"github.com/danielmichaels/laravel-nats-pizza/models"
 	"github.com/danielmichaels/laravel-nats-pizza/pizza"
 	"github.com/danielmichaels/laravel-nats-pizza/tests"
+	"github.com/danielmichaels/laravel-nats-pizza/views"
 )
 
 func TestTheTipDependsOnTheClaim(t *testing.T) {
@@ -97,7 +102,17 @@ func TestTheCrewIsPaidOnceForTheDeliveryAndTheRating(t *testing.T) {
 	nats.AssertHandledAtLeast(pizza.SubjectTips, 3)
 	check("repeated", after...)
 
-	store.WithSession(map[string]any{"guest_id": cook, "guest_name": "Cheesy Basil"}).Get("/").
-		AssertSee("Cheesy Basil #2").AssertSee("$8.00").AssertSee("you-badge").
-		AssertDontSee(cook).AssertDontSee(driver)
+	// The store page shares its board for a second, even between tests, so
+	// render the leaderboard itself.
+	r := web.NewRequest(httptest.NewRequest("GET", "/", nil))
+	r.SetSession(session.New("", nil))
+	r.Session().Put("guest_id", cook)
+	r.Session().Put("guest_name", "Cheesy Basil")
+	html, err := views.Fragment(r, views.Leaderboard(after))
+	if err != nil || !strings.Contains(html, "Cheesy Basil #2") || !strings.Contains(html, "$8.00") || strings.Count(html, "you-badge") != 1 {
+		t.Errorf("leaderboard %s, %v", html, err)
+	}
+	if strings.Contains(html, cook) || strings.Contains(html, driver) {
+		t.Error("the leaderboard shows a guest ID")
+	}
 }
