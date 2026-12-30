@@ -58,7 +58,7 @@ var storeNotes = []struct{ has, note string }{
 	{"LARAVEL_SESSIONS", "A visitor's session. Session store on JetStream KV."},
 	{"LARAVEL_FEATURES", "Who gets pineapple. Feature flags on JetStream KV."},
 	{"PIZZA_PRESENCE", "Which pages are open. A KV bucket whose keys expire."},
-	{".till.", "The day's takings, and the money that guests can spend. One cache value, updated with compare-and-swap, so two guests can't spend the same money."},
+	{".till.", "The money that guests can spend. One cache value, updated with compare-and-swap, so two guests can't spend the same money."},
 	{".upgrade.", "An upgrade that a guest bought. A cache key that expires when the upgrade wears off."},
 	{".bought.", "Holds off a guest's next purchase for a minute. Cache add."},
 	{".stats.", "Deliveries and their times. Cache counters on JetStream KV."},

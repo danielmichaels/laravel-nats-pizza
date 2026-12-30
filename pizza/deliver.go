@@ -198,7 +198,7 @@ func (d Deliver) handOver(workers crew, courier string) func(ctx context.Context
 			}
 			return event.Dispatch(ctx, OrderDelivered{
 				OrderID: d.OrderID, Driver: workers.driver.Name, Seconds: now.Sub(order.CreatedAt).Seconds(),
-				Courier: courier, CourierCents: order.CourierCents, GuestCents: order.DeliveryCents,
+				Courier: courier, CourierCents: order.CourierCents,
 			})
 		})
 	}

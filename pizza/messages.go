@@ -42,10 +42,9 @@ type OrderDelivered struct {
 	Driver  string  `json:"driver"`
 	Seconds float64 `json:"seconds"`
 	// Courier frees its driver when the order arrives. CourierCents is what
-	// it charged the store, and GuestCents what the guest paid for delivery.
+	// it charged the store.
 	Courier      string `json:"courier,omitempty"`
 	CourierCents int64  `json:"courier_cents,omitempty"`
-	GuestCents   int64  `json:"guest_cents,omitempty"`
 }
 
 func (OrderDelivered) PublishDurableOn() string { return SubjectDelivered }

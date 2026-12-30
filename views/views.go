@@ -193,14 +193,6 @@ func dollars(cents int64) string {
 	return "$" + s
 }
 
-// signedMoney shows a gain with + and a loss with a real minus.
-func signedMoney(cents int64) string {
-	if cents < 0 {
-		return "−" + money(-cents)
-	}
-	return "+" + money(cents)
-}
-
 // CourierRow is one courier on the Stats page. Busy counts open orders that
 // hold one of its drivers. A zero Fleet is the store's own van.
 type CourierRow struct {

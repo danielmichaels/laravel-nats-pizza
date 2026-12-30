@@ -34,8 +34,8 @@ func TestAnOrderIsPricedByACourierAndPrintsItsReceipt(t *testing.T) {
 	// The receipt printer and the till each handle the event.
 	nats.AssertHandledAtLeast(pizza.SubjectPlaced, 2)
 	guest.AssertDatabaseMissing("orders", db.Values{"receipt_event_seq": 0})
-	if till, err := pizza.TillTotals(guest.Context()); err != nil || till.Orders != 1 || till.Total() != order.Cents {
-		t.Errorf("till = %+v, %v, want one order of %d cents", till, err, order.Cents)
+	if till, err := pizza.TillTotals(guest.Context()); err != nil || till.Balance != order.Cents {
+		t.Errorf("till = %+v, %v, want one order's %d cents", till, err, order.Cents)
 	}
 }
 

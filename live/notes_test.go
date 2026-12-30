@@ -17,7 +17,7 @@ func TestNotesNameTheFeatureBehindAMessage(t *testing.T) {
 		{"laravel.queues.delayed.default.abc", `{"job":"laravel.workflow.advance"}`, "Delayed job"},
 		{"$KV.LARAVEL_LOCKS.pizza.claim.orders.1.kitchen", "TOKEN", "Only one person"},
 		{"$KV.LARAVEL_LOCKS.pizza.=schedule.abc.overlap", "TOKEN", "overlapping"},
-		{"$JS.API.STREAM.MSG.GET.KV_LARAVEL_CACHE", `{"last_by_subj":"$KV.LARAVEL_CACHE.pizza.till.totals"}`, "takings"},
+		{"$JS.API.STREAM.MSG.GET.KV_LARAVEL_CACHE", `{"last_by_subj":"$KV.LARAVEL_CACHE.pizza.till.totals"}`, "money that guests can spend"},
 		{"$JS.API.STREAM.MSG.GET.KV_LARAVEL_CACHE", `{"last_by_subj":"$KV.LARAVEL_CACHE.pizza.=laravel.queue-restart"}`, "restart"},
 		{"pizza.couriers.doortrash.refused", `{"courier":"doortrash"}`, "Laravel event"},
 		{"$KV.PIZZA_PRESENCE.abc", "{}", "pages are open"},

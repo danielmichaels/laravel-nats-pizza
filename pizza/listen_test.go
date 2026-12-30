@@ -23,7 +23,7 @@ func TestRingCountsEachOrderOnceUnderRepeatsAndConcurrency(t *testing.T) {
 		for range 2 {
 			wg.Go(func() {
 				<-start
-				e := OrderPlaced{OrderID: id, Quote: Quote{Pizza: 1000 + id, Surcharge: id, Delivery: 300}}
+				e := OrderPlaced{OrderID: id, Quote: Quote{Cents: 1300 + id}}
 				if err := ring(ctx, e); err != nil {
 					t.Error(err)
 				}
@@ -36,7 +36,7 @@ func TestRingCountsEachOrderOnceUnderRepeatsAndConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Till{Orders: 100, Pizzas: 100*1000 + 5050, Surcharges: 5050, Delivery: 100 * 300, Balance: 100*1300 + 2*5050}
+	want := Till{Balance: 100*1300 + 5050}
 	if got != want {
 		t.Fatalf("till = %+v, want %+v", got, want)
 	}
@@ -47,8 +47,8 @@ func TestDeliveryRetryKeepsCountAndAverageTogether(t *testing.T) {
 		"CACHE_STORE": "memory", "SESSION_DRIVER": "memory", "FEATURE_STORE": "memory",
 		"QUEUE_CONNECTION": "sync", "DATABASE_URL": "",
 	})).Context()
-	first := OrderDelivered{OrderID: 1, Seconds: 10, Courier: "youber", CourierCents: 480, GuestCents: 300}
-	for _, e := range []OrderDelivered{first, {OrderID: 2, Seconds: 20, Courier: "youber", CourierCents: 530, GuestCents: 410}, first, {OrderID: 3, Seconds: 15}} {
+	first := OrderDelivered{OrderID: 1, Seconds: 10, Courier: "youber", CourierCents: 480}
+	for _, e := range []OrderDelivered{first, {OrderID: 2, Seconds: 20, Courier: "youber", CourierCents: 530}, first, {OrderID: 3, Seconds: 15}} {
 		if err := countDelivery(ctx, e); err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +57,7 @@ func TestDeliveryRetryKeepsCountAndAverageTogether(t *testing.T) {
 		t.Fatalf("got %d deliveries averaging %v, err=%v", n, avg, err)
 	}
 	totals, _, err := CourierStats(ctx)
-	want := CourierTotals{Deliveries: 2, CourierCents: 1010, GuestCents: 710}
+	want := CourierTotals{Deliveries: 2, CourierCents: 1010}
 	if err != nil || len(totals) != 1 || totals["youber"] != want {
 		t.Fatalf("courier totals %+v, err=%v, want only youber %+v", totals, err, want)
 	}

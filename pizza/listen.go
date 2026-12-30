@@ -96,12 +96,11 @@ type deliveries struct {
 	Couriers       map[string]CourierTotals `json:"couriers,omitempty"`
 }
 
-// CourierTotals are a courier's delivered orders, what it charged the
-// store, and what the guests paid for those deliveries.
+// CourierTotals are a courier's delivered orders and what it charged the
+// store for them.
 type CourierTotals struct {
 	Deliveries   int64 `json:"deliveries"`
 	CourierCents int64 `json:"courier_cents"`
-	GuestCents   int64 `json:"guest_cents"`
 }
 
 func countDelivery(ctx context.Context, e OrderDelivered) error {
@@ -119,7 +118,6 @@ func countDelivery(ctx context.Context, e OrderDelivered) error {
 		t := d.Couriers[e.Courier]
 		t.Deliveries++
 		t.CourierCents += e.CourierCents
-		t.GuestCents += e.GuestCents
 		d.Couriers[e.Courier] = t
 	})
 }
@@ -165,21 +163,14 @@ func Stats(ctx context.Context) (int64, time.Duration, error) {
 	return d.Count, time.Duration(d.Seconds/d.Count) * time.Second, nil
 }
 
-// Till is the money the store has taken today. Balance is what guests can
-// still spend on upgrades.
+// Till is the money that guests can spend on upgrades.
 type Till struct {
-	Orders, Pizzas, Surcharges, Delivery, Balance int64
+	Balance int64
 }
-
-func (t Till) Total() int64 { return t.Pizzas + t.Surcharges + t.Delivery }
 
 func ring(ctx context.Context, e OrderPlaced) error {
 	return countOnce(ctx, tillKey, e.OrderID, func(t *Till) {
-		t.Orders++
-		t.Pizzas += e.Quote.Pizza
-		t.Surcharges += e.Surcharge
-		t.Delivery += e.Delivery
-		t.Balance = min(t.Balance+e.Quote.Pizza+e.Surcharge+e.Delivery, TillMax)
+		t.Balance = min(t.Balance+e.Cents, TillMax)
 	})
 }
 

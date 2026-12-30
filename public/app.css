@@ -234,7 +234,7 @@ path-packet { position: absolute; left: 0; top: 0; width: 10px; height: 10px; bo
     .steps-table .small { display: block; }
     .steps-table .mono { font-size: 11px; }
 }
-.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .figures > div { padding: 14px 16px; border-radius: 12px; background: var(--card); box-shadow: 0 1px 2px var(--shade); }
 .figures dt { color: var(--soft); font-size: 13.5px; }
 .figures dd { font-size: 24px; font-weight: 650; line-height: 1.25; }
@@ -375,6 +375,11 @@ tr.failed, tr.cancelled { --st: var(--red); }
     .wire-rows { padding-inline: 4px; }
     .row { grid-template-columns: 74px minmax(0, 1fr); min-height: 40px; }
     .row .tm, .row .pl { display: none; }
+    .couriers :is(th, td) { padding-inline: 4px; white-space: normal; overflow-wrap: normal; }
+    .couriers :is(th, td):first-child { padding-left: 8px; }
+    .couriers :is(th, td):last-child { padding-right: 8px; }
+    .couriers th { font-size: 12px; line-height: 1.25; vertical-align: bottom; }
+    .couriers td:nth-child(2) { white-space: nowrap; }
     .online thead { display: none; }
     .online tr { display: grid; grid-template-columns: 1fr auto; padding: 10px 16px; border-bottom: 1px solid var(--line); }
     .online td { padding: 0; border: 0; }

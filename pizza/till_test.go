@@ -20,7 +20,7 @@ func tillWith(t *testing.T, cents int64) (*laraveltest.Client, context.Context) 
 		"CACHE_STORE": "memory", "SESSION_DRIVER": "memory", "FEATURE_STORE": "memory",
 		"QUEUE_CONNECTION": "sync", "DATABASE_URL": "",
 	}))
-	if err := ring(app.Context(), OrderPlaced{OrderID: 1, Quote: Quote{Pizza: cents}}); err != nil {
+	if err := ring(app.Context(), OrderPlaced{OrderID: 1, Quote: Quote{Cents: cents}}); err != nil {
 		t.Fatal(err)
 	}
 	return app, app.Context()
@@ -115,12 +115,12 @@ func TestAFailedPurchaseCostsNothingAndASuccessStartsTheWait(t *testing.T) {
 
 func TestTheTillStopsFillingAtItsLimit(t *testing.T) {
 	_, ctx := tillWith(t, TillMax-100)
-	if err := ring(ctx, OrderPlaced{OrderID: 2, Quote: Quote{Pizza: 1500, Surcharge: 150, Delivery: 300}}); err != nil {
+	if err := ring(ctx, OrderPlaced{OrderID: 2, Quote: Quote{Cents: 1950}}); err != nil {
 		t.Fatal(err)
 	}
 	till, err := TillTotals(ctx)
-	if err != nil || till.Balance != TillMax || till.Total() != TillMax-100+1950 {
-		t.Errorf("balance %d, taken %d, %v", till.Balance, till.Total(), err)
+	if err != nil || till.Balance != TillMax {
+		t.Errorf("balance %d, %v", till.Balance, err)
 	}
 }
 
